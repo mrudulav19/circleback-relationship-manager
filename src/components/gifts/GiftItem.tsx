@@ -1,11 +1,14 @@
 import { ArrowRight, CakeSlice, Pencil, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import type { Contact, GiftIdea, GiftStatus } from '@/types';
+import { useState } from 'react';
+import type { Contact, GiftIdea, GiftRating, GiftStatus } from '@/types';
 import { GiftStatusBadge } from '@/components/ui/Badge';
 import { birthdayInYear } from '@/utils/birthdays';
 import { formatDate, parseISODate } from '@/utils/dates';
 import { NEXT_GIFT_STATUS } from '@/utils/gifts';
 import { formatPrice, GIFT_STATUS_LABELS } from '@/utils/labels';
+import { ShoppingLinks } from './ShoppingLinks';
+import { StarRating } from './StarRating';
 
 interface Props {
   gift: GiftIdea;
@@ -14,6 +17,8 @@ interface Props {
   /** Used to say "for their birthday" when the occasion is one. */
   birthdayOf?: Contact;
   onAdvance?(status: GiftStatus): void;
+  /** Makes the stars clickable. Resolves when saved; rejects with a readable error. */
+  onRate?(rating: GiftRating): Promise<void>;
   onEdit(): void;
   onDelete(): void;
 }
@@ -26,8 +31,19 @@ function occasionLabel(date: string, person?: Contact): string {
   return `For ${formatDate(date, true)}`;
 }
 
-export function GiftItem({ gift, contact, birthdayOf, onAdvance, onEdit, onDelete }: Props) {
+export function GiftItem({ gift, contact, birthdayOf, onAdvance, onRate, onEdit, onDelete }: Props) {
   const next = NEXT_GIFT_STATUS[gift.status];
+  const [rating, setRating] = useState<{ saving: GiftRating | null; error: string | null }>({ saving: null, error: null });
+  const rate = async (r: GiftRating) => {
+    if (!onRate || r === gift.priority_rating) return;
+    setRating({ saving: r, error: null });
+    try {
+      await onRate(r);
+      setRating({ saving: null, error: null });
+    } catch (e) {
+      setRating({ saving: null, error: e instanceof Error ? e.message : 'Could not save the rating' });
+    }
+  };
   const person = birthdayOf ?? contact;
   const dates = [
     `Added ${formatDate(gift.created_at.slice(0, 10), true)}`,
@@ -46,7 +62,21 @@ export function GiftItem({ gift, contact, birthdayOf, onAdvance, onEdit, onDelet
             </Link>
           )}
         </div>
-        <span className="shrink-0 font-display text-ink-700">{formatPrice(gift.estimated_price)}</span>
+        <span className="shrink-0 font-display text-ink-700" title="Estimated price">{formatPrice(gift.estimated_price)}</span>
+      </div>
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5" data-testid="gift-rating" data-rating={gift.priority_rating ?? ''}>
+        <StarRating
+          value={rating.saving ?? gift.priority_rating}
+          onChange={onRate ? rate : undefined}
+          disabled={rating.saving !== null}
+          label={`Rating for ${gift.name}`}
+          size={16}
+        />
+        {gift.priority_rating === null && !rating.saving && (
+          <span className="text-xs text-ink-400">{onRate ? 'Not rated yet · tap a star' : 'Not rated yet'}</span>
+        )}
+        {rating.saving !== null && <span className="text-xs text-ink-400" aria-live="polite">Saving…</span>}
+        {rating.error && <span className="text-xs text-rose-700" role="alert">{rating.error}</span>}
       </div>
       {gift.description && <p className="mt-1.5 text-sm break-words whitespace-pre-line text-ink-500">{gift.description}</p>}
       {gift.notes && <p className="mt-1 text-xs break-words whitespace-pre-line text-ink-400 italic">{gift.notes}</p>}
@@ -54,6 +84,7 @@ export function GiftItem({ gift, contact, birthdayOf, onAdvance, onEdit, onDelet
         <p className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-peach-700"><CakeSlice size={12} /> {occasionLabel(gift.occasion_date, person)}</p>
       )}
       <p className="mt-1 text-xs text-ink-400">{dates}</p>
+      <ShoppingLinks giftName={gift.name} className="mt-3" />
       <div className="mt-2 flex items-center justify-between gap-2">
         <GiftStatusBadge status={gift.status} />
         <div className="flex items-center gap-0.5">

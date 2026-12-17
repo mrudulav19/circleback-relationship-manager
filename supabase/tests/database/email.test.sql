@@ -169,8 +169,8 @@ select is((select count(*)::int from public.email_digests(now() + interval '2 ho
 -- ── Scenario 6 end to end: email off → in-app reminders continue, nothing is queued for email
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"e1000000-0000-0000-0000-000000000003","role":"authenticated"}', true);
-insert into public.contacts (full_name, relationship_type, last_contacted_at, checkin_interval_days)
-values ('Olivia Overdue', 'friend', current_date - 35, 30);
+insert into public.contacts (full_name, relationship_type, last_contacted_at, checkin_interval_days, phone)
+values ('Olivia Overdue', 'friend', current_date - 35, 30, '+919876543210');
 select is(public.refresh_my_notifications(), 1, 'scenario 6: the overdue reminder is still created');
 select is((select in_app::text || ' | ' || email_status::text from public.notifications where title = 'Time to reach out to Olivia'),
           'true | skipped', 'scenario 6: it shows in the app and is never emailed');

@@ -87,6 +87,8 @@ function load(userId: string): UserDB {
   for (const g of db.gifts) {
     if (g.purchased_on === undefined || g.given_on === undefined) Object.assign(g, applyStatusDates(g, g.updated_at.slice(0, 10)));
   }
+  // Gifts saved before star ratings existed stay unrated until the user rates them.
+  for (const g of db.gifts) g.priority_rating ??= null;
   // Demo data saved before Phase 8 has no email hour.
   db.prefs.email_hour ??= DEFAULT_EMAIL_HOUR;
   return db;
@@ -130,10 +132,10 @@ function assertValidInteraction(input: InteractionInput) {
 }
 
 /** Mirrors the database: validation, trimming and status dates (normalize_gift trigger). */
-function prepareGift(db: UserDB, input: GiftInput): GiftInput & Pick<GiftIdea, 'purchased_on' | 'given_on'> {
+function prepareGift(db: UserDB, input: GiftInput, previous?: GiftIdea): GiftInput & Pick<GiftIdea, 'purchased_on' | 'given_on'> {
   const today = todayInTimeZone(db.profile.timezone);
   const clean = normalizeGiftPatch(input);
-  const errors = Object.values(validateGift(clean, validationToday()));
+  const errors = Object.values(validateGift(clean, validationToday(), previous));
   if (errors.length) throw new Error(errors[0]);
   if (!db.contacts.some((c) => c.id === clean.contact_id)) throw new Error('That person no longer exists. Refresh the page and try again.');
   return applyStatusDates(clean, today);
@@ -274,7 +276,7 @@ export const localStore: DataStore = {
       const c = mustFind(db.contacts, id, 'Contact');
       const clean = normalizeContactPatch(patch);
       const next = { ...c, ...clean };
-      assertValidContact(next, validationToday());
+      assertValidContact(next, validationToday(), c);
       if (clean.last_contacted_at !== undefined && clean.last_contacted_at !== c.last_contacted_at) {
         next.last_contacted_manual = clean.last_contacted_at;
       }
@@ -374,7 +376,7 @@ export const localStore: DataStore = {
     return mutate(userId, (db) => {
       const g = mustFind(db.gifts, id, 'Gift');
       const before = { ...g };
-      Object.assign(g, prepareGift(db, { ...g, ...patch }), { updated_at: new Date().toISOString() });
+      Object.assign(g, prepareGift(db, { ...g, ...patch }, before), { updated_at: new Date().toISOString() });
       completeGiftReminders(db, g, before);
       return g;
     });

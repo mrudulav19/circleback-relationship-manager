@@ -12,7 +12,10 @@ import { diffDays, formatDate, relativeDays } from '@/utils/dates';
 import {
   CONTACT_LIMITS, findPossibleDuplicates, interestCounts, normalizeContactInput, validateContact, type ContactErrors,
 } from '@/utils/contacts';
+import { countryName, defaultPhoneCountry, phoneFormFields, toE164 } from '@/utils/phone';
+import { PHONE_ERRORS } from '@/utils/contacts';
 import { ClosenessPicker } from './ClosenessPicker';
+import { PhoneField } from './PhoneField';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -28,17 +31,20 @@ interface Props {
 }
 
 const FIELD_ORDER: (keyof ContactInput)[] = [
-  'full_name', 'relationship_type', 'closeness_level', 'email', 'phone', 'birthday_month', 'birthday_day', 'birth_year',
+  'full_name', 'relationship_type', 'closeness_level', 'phone', 'email', 'birthday_month', 'birthday_day', 'birth_year',
   'last_contacted_at', 'checkin_interval_days', 'interests', 'notes',
 ];
 
 export function ContactForm({ initial, defaults = DEFAULT_CHECKIN_INTERVALS, contacts = [], today, submitLabel, onSubmit, onCancel }: Props) {
-  const initialForm = useMemo(() => ({
+  const initialForm = useMemo(() => {
+    const phone = phoneFormFields(initial?.phone, defaultPhoneCountry());
+    return {
     full_name: initial?.full_name ?? '',
     relationship_type: (initial?.relationship_type ?? 'friend') as RelationshipType,
     closeness_level: (initial?.closeness_level ?? 3) as ClosenessLevel,
     email: initial?.email ?? '',
-    phone: initial?.phone ?? '',
+    phone: phone.number,
+    phone_country: phone.country,
     birthday_month: initial?.birthday_month ? String(initial.birthday_month) : '',
     birthday_day: initial?.birthday_day ? String(initial.birthday_day) : '',
     birth_year: initial?.birth_year ? String(initial.birth_year) : '',
@@ -46,9 +52,10 @@ export function ContactForm({ initial, defaults = DEFAULT_CHECKIN_INTERVALS, con
     checkin_interval_days: String(initial?.checkin_interval_days ?? defaults.friend),
     interests: initial?.interests ?? ([] as string[]),
     notes: initial?.notes ?? '',
+    };
     // Reset only when a different person is loaded, never while the same one is being edited.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }), [initial?.id]);
+  }, [initial?.id]);
   const [form, setForm] = useState(initialForm);
   const [intervalTouched, setIntervalTouched] = useState(Boolean(initial));
   const [errors, setErrors] = useState<ContactErrors>({});
@@ -79,7 +86,8 @@ export function ContactForm({ initial, defaults = DEFAULT_CHECKIN_INTERVALS, con
     relationship_type: form.relationship_type,
     closeness_level: form.closeness_level,
     email: form.email.trim() || null,
-    phone: form.phone.trim() || null,
+    // Stored as E.164. An invalid number is passed on as typed, so validation can explain it.
+    phone: toE164(form.phone, form.phone_country) ?? (form.phone.trim() || null),
     birthday_month: form.birthday_month ? Number(form.birthday_month) : null,
     birthday_day: form.birthday_day ? Number(form.birthday_day) : null,
     birth_year: form.birth_year ? Number(form.birth_year) : null,
@@ -93,6 +101,10 @@ export function ContactForm({ initial, defaults = DEFAULT_CHECKIN_INTERVALS, con
     ev.preventDefault();
     const input = normalizeContactInput(toInput());
     const found = validateContact(input, today);
+    if (found.phone === PHONE_ERRORS.invalid && !/^\s*(\+|00)/.test(form.phone)) {
+      const country = countryName(form.phone_country);
+      found.phone = `That doesn't look like a valid ${country} number. Check the digits, or start with + and the country code.`;
+    }
     setErrors(found);
     const firstBad = FIELD_ORDER.find((k) => found[k]);
     if (firstBad) {
@@ -149,8 +161,14 @@ export function ContactForm({ initial, defaults = DEFAULT_CHECKIN_INTERVALS, con
           </div>
         </div>
         <div className="grid gap-5 sm:grid-cols-2">
+          <PhoneField
+            country={form.phone_country}
+            number={form.phone}
+            error={errors.phone}
+            onCountryChange={(v) => set('phone_country', v)}
+            onNumberChange={(v) => set('phone', v)}
+          />
           <TextInput label="Email" hint="optional" name="email" type="email" value={form.email} onChange={(e) => set('email', e.target.value)} error={errors.email} maxLength={CONTACT_LIMITS.emailMax} autoComplete="off" placeholder="name@example.com" />
-          <TextInput label="Phone" hint="optional" name="phone" type="tel" value={form.phone} onChange={(e) => set('phone', e.target.value)} error={errors.phone} maxLength={CONTACT_LIMITS.phoneMax} autoComplete="off" placeholder="+1 555 123 4567" />
         </div>
       </section>
 

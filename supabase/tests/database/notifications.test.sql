@@ -18,19 +18,19 @@ insert into auth.users (id, email, raw_user_meta_data) values
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"88888888-8888-8888-8888-888888888888","role":"authenticated"}', true);
 
-insert into public.contacts (id, full_name, relationship_type, last_contacted_at, checkin_interval_days, birthday_month, birthday_day, birth_year) values
-  ('c7000000-0000-0000-0000-000000000001', 'Ava Overdue', 'friend',       date '2026-05-11', 30, null, null, null), -- scenario 1: 35 days
-  ('c7000000-0000-0000-0000-000000000002', 'Ben One',     'friend',       date '2026-05-15', 30, null, null, null), -- due yesterday
-  ('c7000000-0000-0000-0000-000000000003', 'Cy Never',    'friend',       null,               30, null, null, null), -- never contacted
-  ('c7000000-0000-0000-0000-000000000004', 'Dee Best',    'close_friend', date '2026-06-15', 14, 6, 22, 1990),     -- scenario 2: in 7 days
-  ('c7000000-0000-0000-0000-000000000005', 'Eli Best',    'close_friend', date '2026-06-15', 14, 6, 16, null),     -- scenario 3: tomorrow
-  ('c7000000-0000-0000-0000-000000000006', 'Fay Family',  'family',       date '2026-06-15', 30, 6, 15, 2000),     -- scenario 4: today
-  ('c7000000-0000-0000-0000-000000000007', 'Gus Late',    'close_friend', date '2026-06-15', 14, 6, 20, null);     -- 7-day rule missed
+insert into public.contacts (id, full_name, relationship_type, last_contacted_at, checkin_interval_days, birthday_month, birthday_day, birth_year, phone) values
+  ('c7000000-0000-0000-0000-000000000001', 'Ava Overdue', 'friend',       date '2026-05-11', 30, null, null, null, '+919876543210'), -- scenario 1: 35 days
+  ('c7000000-0000-0000-0000-000000000002', 'Ben One',     'friend',       date '2026-05-15', 30, null, null, null, '+919876543210'), -- due yesterday
+  ('c7000000-0000-0000-0000-000000000003', 'Cy Never',    'friend',       null,               30, null, null, null, '+919876543210'), -- never contacted
+  ('c7000000-0000-0000-0000-000000000004', 'Dee Best',    'close_friend', date '2026-06-15', 14, 6, 22, 1990, '+919876543210'),     -- scenario 2: in 7 days
+  ('c7000000-0000-0000-0000-000000000005', 'Eli Best',    'close_friend', date '2026-06-15', 14, 6, 16, null, '+919876543210'),     -- scenario 3: tomorrow
+  ('c7000000-0000-0000-0000-000000000006', 'Fay Family',  'family',       date '2026-06-15', 30, 6, 15, 2000, '+919876543210'),     -- scenario 4: today
+  ('c7000000-0000-0000-0000-000000000007', 'Gus Late',    'close_friend', date '2026-06-15', 14, 6, 20, null, '+919876543210');     -- 7-day rule missed
 
-insert into public.gift_ideas (contact_id, name, status) values
-  ('c7000000-0000-0000-0000-000000000005', 'Book', 'idea'),
-  ('c7000000-0000-0000-0000-000000000005', 'Mug', 'planned'),
-  ('c7000000-0000-0000-0000-000000000006', 'Scarf', 'purchased');
+insert into public.gift_ideas (contact_id, name, status, priority_rating) values
+  ('c7000000-0000-0000-0000-000000000005', 'Book', 'idea', 3),
+  ('c7000000-0000-0000-0000-000000000005', 'Mug', 'planned', 3),
+  ('c7000000-0000-0000-0000-000000000006', 'Scarf', 'purchased', 3);
 -- Everything in this test shares one now(): give the gifts distinct "date added" values.
 reset role;
 update public.gift_ideas set created_at = created_at + interval '1 minute' where name = 'Mug';
@@ -116,18 +116,18 @@ select is((select count(*)::int from public.notifications
           'birthday reminders stay open until the user completes them');
 
 -- ── Preferences (scenario 6, in-app half)
-insert into public.contacts (id, user_id, full_name, relationship_type, last_contacted_at, checkin_interval_days) values
-  ('c7000000-0000-0000-0000-000000000011', '99999999-9999-9999-9999-999999999999', 'Mo Overdue', 'friend', date '2026-05-01', 30);
+insert into public.contacts (id, user_id, full_name, relationship_type, last_contacted_at, checkin_interval_days, phone) values
+  ('c7000000-0000-0000-0000-000000000011', '99999999-9999-9999-9999-999999999999', 'Mo Overdue', 'friend', date '2026-05-01', 30, '+919876543210');
 update public.reminder_preferences set email_enabled = false where user_id = '99999999-9999-9999-9999-999999999999';
 select is(public.generate_notifications('99999999-9999-9999-9999-999999999999', date '2026-06-15'), 1,
           'scenario 6: with email off the in-app reminder is still created');
 select is((select in_app::text || ' ' || email_status::text from public.notifications where contact_id = 'c7000000-0000-0000-0000-000000000011'),
           'true skipped', 'scenario 6: shown in the app, email skipped');
 
-insert into public.contacts (id, user_id, full_name, relationship_type, last_contacted_at, checkin_interval_days) values
-  ('c7000000-0000-0000-0000-000000000012', '99999999-9999-9999-9999-999999999999', 'Mia Overdue', 'friend', date '2026-05-01', 30),
-  ('c7000000-0000-0000-0000-000000000013', '99999999-9999-9999-9999-999999999999', 'Moe Overdue', 'friend', date '2026-05-02', 30),
-  ('c7000000-0000-0000-0000-000000000014', '99999999-9999-9999-9999-999999999999', 'Meg Overdue', 'friend', date '2026-05-03', 30);
+insert into public.contacts (id, user_id, full_name, relationship_type, last_contacted_at, checkin_interval_days, phone) values
+  ('c7000000-0000-0000-0000-000000000012', '99999999-9999-9999-9999-999999999999', 'Mia Overdue', 'friend', date '2026-05-01', 30, '+919876543210'),
+  ('c7000000-0000-0000-0000-000000000013', '99999999-9999-9999-9999-999999999999', 'Moe Overdue', 'friend', date '2026-05-02', 30, '+919876543210'),
+  ('c7000000-0000-0000-0000-000000000014', '99999999-9999-9999-9999-999999999999', 'Meg Overdue', 'friend', date '2026-05-03', 30, '+919876543210');
 update public.reminder_preferences set email_enabled = true, in_app_enabled = false where user_id = '99999999-9999-9999-9999-999999999999';
 select is(public.generate_notifications('99999999-9999-9999-9999-999999999999', date '2026-06-15'), 3,
           'with in-app off and email on, reminders are kept for email');
@@ -136,8 +136,8 @@ select is((select count(*)::int from public.notifications
           'those reminders are hidden from the app and queued for email');
 
 update public.reminder_preferences set email_enabled = false, in_app_enabled = false where user_id = '99999999-9999-9999-9999-999999999999';
-insert into public.contacts (id, user_id, full_name, relationship_type, last_contacted_at, checkin_interval_days) values
-  ('c7000000-0000-0000-0000-000000000015', '99999999-9999-9999-9999-999999999999', 'Mel Overdue', 'friend', date '2026-05-04', 30);
+insert into public.contacts (id, user_id, full_name, relationship_type, last_contacted_at, checkin_interval_days, phone) values
+  ('c7000000-0000-0000-0000-000000000015', '99999999-9999-9999-9999-999999999999', 'Mel Overdue', 'friend', date '2026-05-04', 30, '+919876543210');
 select is(public.generate_notifications('99999999-9999-9999-9999-999999999999', date '2026-06-15'), 0,
           'with both channels off nothing is created');
 
@@ -149,8 +149,8 @@ select is(public.generate_notifications('99999999-9999-9999-9999-999999999999', 
           'turned back on, the missed reminder appears once (catch-up)');
 
 -- ── Timezones: Kiritimati (UTC+14) and Pago Pago (UTC-11) are always on different dates.
-insert into public.contacts (user_id, full_name, relationship_type, birthday_month, birthday_day)
-select u, 'Tz Colleague', 'colleague',
+insert into public.contacts (user_id, full_name, relationship_type, phone, birthday_month, birthday_day)
+select u, 'Tz Colleague', 'colleague', '+919876543210',
        extract(month from public.local_date('Pacific/Kiritimati'))::int,
        extract(day from public.local_date('Pacific/Kiritimati'))::int
   from unnest(array['aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb']::uuid[]) u;

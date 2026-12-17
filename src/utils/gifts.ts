@@ -1,5 +1,5 @@
-import type { BirthdayRule, Contact, GiftIdea, GiftInput, GiftStatus, ISODate } from '@/types';
-import { GIFT_STATUSES } from '@/types';
+import type { BirthdayRule, Contact, GiftIdea, GiftInput, GiftRating, GiftStatus, ISODate } from '@/types';
+import { GIFT_RATINGS, GIFT_STATUSES } from '@/types';
 import { birthdayInYear, getUpcomingBirthday, type UpcomingBirthday } from './birthdays';
 import { addDays, parseISODate } from './dates';
 
@@ -19,6 +19,20 @@ export const GIFT_LIMITS = {
   minDate: '1900-01-01',
   maxOccasion: '2999-12-31',
 } as const;
+
+/** How far ahead "birthday approaching" looks (gift preparation strip, recommendations). */
+export const GIFT_PREP_DAYS = 30;
+
+/** What each star rating means. Shown in the picker and as tooltips. */
+export const GIFT_RATING_INFO: Record<GiftRating, { label: string; description: string }> = {
+  1: { label: 'Last choice', description: 'Not particularly suitable.' },
+  2: { label: 'Low priority', description: 'There are better options.' },
+  3: { label: 'Decent option', description: 'A reasonable gift.' },
+  4: { label: 'Great option', description: 'Likely to be appreciated.' },
+  5: { label: 'Top choice', description: "You know they don't own it and believe they'd genuinely love it." },
+};
+
+export const isGiftRating = (v: unknown): v is GiftRating => (GIFT_RATINGS as readonly unknown[]).includes(v);
 
 /** Next step for the quick "advance" button. */
 export const NEXT_GIFT_STATUS: Partial<Record<GiftStatus, GiftStatus>> = { idea: 'planned', planned: 'purchased', purchased: 'given' };
@@ -50,8 +64,14 @@ export function normalizeGiftPatch<T extends Partial<GiftInput>>(patch: T): T {
  * Field errors for a gift (empty object = valid). `today` is the user's local date;
  * purchase and gift dates may not be later than it.
  */
-export function validateGift(input: GiftInput, today: ISODate): GiftErrors {
+export function validateGift(input: GiftInput, today: ISODate, previous?: Pick<GiftIdea, 'priority_rating'>): GiftErrors {
   const e: GiftErrors = {};
+  // A star rating is required, except that a gift saved before ratings existed may stay unrated
+  // until it is rated (mirrors the gift_ideas_priority_rules trigger).
+  const rating = input.priority_rating ?? null;
+  if (rating === null) {
+    if (!(previous && previous.priority_rating === null)) e.priority_rating = 'Choose a star rating.';
+  } else if (!isGiftRating(rating)) e.priority_rating = 'Choose between 1 and 5 stars.';
   if (!input.contact_id) e.contact_id = 'Choose who the gift is for.';
   if (!GIFT_STATUSES.includes(input.status)) e.status = 'Choose a status.';
   const name = input.name.trim();
@@ -139,6 +159,8 @@ export interface GiftPrep {
 }
 
 const byAdded = (a: GiftIdea, b: GiftIdea) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id);
+/** Highest rated first (unrated last), then oldest first: the order of gift_preparation() in SQL. */
+const byRatingThenAdded = (a: GiftIdea, b: GiftIdea) => (b.priority_rating ?? 0) - (a.priority_rating ?? 0) || byAdded(a, b);
 
 /** Gift readiness for a contact's next birthday, or null when no birthday is saved. */
 export function giftPreparation(contact: Contact, gifts: GiftIdea[], rules: BirthdayRule[], today: ISODate): GiftPrep | null {
@@ -146,7 +168,7 @@ export function giftPreparation(contact: Contact, gifts: GiftIdea[], rules: Birt
   if (!birthday) return null;
   const prev = previousBirthday(contact, birthday.date);
   const counted = gifts.filter((g) => g.contact_id === contact.id && giftCountsForBirthday(g, birthday.date, prev)).sort(byAdded);
-  const ideas = counted.filter(isOpenGift);
+  const ideas = counted.filter(isOpenGift).sort(byRatingThenAdded);
   const ready = counted.filter(isReadyGift);
   const giftRules = rules.filter((r) => r.kind === 'gift_preparation');
   const reminderOn =
@@ -209,4 +231,61 @@ export function nameList(gifts: Pick<GiftIdea, 'name'>[], max = 2): string {
   if (names.length <= 1) return names[0] ?? '';
   if (names.length <= max) return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
   return `${names.slice(0, max).join(', ')} and ${names.length - max} more`;
+}
+
+// ── Star ratings: sorting, filtering, recommendations
+
+export type GiftSort = 'rating' | 'newest' | 'price';
+export const GIFT_SORT_LABELS: Record<GiftSort, string> = {
+  rating: 'Highest rated',
+  newest: 'Newest first',
+  price: 'Price: low to high',
+};
+
+/** '' = any rating, '1'–'5' = exactly that many stars, 'unrated' = saved before ratings existed. */
+export type GiftRatingFilter = '' | `${GiftRating}` | 'unrated';
+
+const newestFirst = (a: GiftIdea, b: GiftIdea) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id);
+
+export function sortGifts(gifts: GiftIdea[], sort: GiftSort): GiftIdea[] {
+  const cmp: Record<GiftSort, (a: GiftIdea, b: GiftIdea) => number> = {
+    rating: (a, b) => (b.priority_rating ?? 0) - (a.priority_rating ?? 0) || newestFirst(a, b),
+    newest: newestFirst,
+    price: (a, b) => (a.estimated_price ?? Infinity) - (b.estimated_price ?? Infinity) || newestFirst(a, b),
+  };
+  return [...gifts].sort(cmp[sort] ?? cmp.rating);
+}
+
+export function filterGifts(gifts: GiftIdea[], f: { rating: GiftRatingFilter; status: GiftStatus | '' }): GiftIdea[] {
+  return gifts.filter((g) => {
+    if (f.status && g.status !== f.status) return false;
+    if (f.rating === 'unrated') return g.priority_rating === null;
+    if (f.rating) return g.priority_rating === Number(f.rating);
+    return true;
+  });
+}
+
+export type RecommendationTierKey = 'top' | 'strong' | 'other' | 'lower';
+export interface RecommendationTier {
+  key: RecommendationTierKey;
+  title: string;
+  hint: string;
+  gifts: GiftIdea[];
+}
+
+const TIERS: { key: RecommendationTierKey; title: string; hint: string; matches(r: GiftRating | null): boolean }[] = [
+  { key: 'top', title: 'Top recommendations', hint: '5 stars', matches: (r) => r === 5 },
+  { key: 'strong', title: 'Strong alternatives', hint: '4 stars', matches: (r) => r === 4 },
+  { key: 'other', title: 'Other options', hint: '3 stars', matches: (r) => r === 3 },
+  { key: 'lower', title: 'Further down the list', hint: '1–2 stars or not rated', matches: (r) => r === null || r <= 2 },
+];
+
+/**
+ * Groups gift ideas for an approaching birthday: five stars first, then four, then three, with
+ * one- and two-star (and unrated) ideas last. Only non-empty tiers are returned. Nothing here
+ * changes a gift's status: recommendations are only an ordering of what the user saved.
+ */
+export function recommendationTiers(gifts: GiftIdea[]): RecommendationTier[] {
+  const sorted = sortGifts(gifts, 'rating');
+  return TIERS.map(({ matches, ...t }) => ({ ...t, gifts: sorted.filter((g) => matches(g.priority_rating)) })).filter((t) => t.gifts.length > 0);
 }

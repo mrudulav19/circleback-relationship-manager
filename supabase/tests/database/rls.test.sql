@@ -22,8 +22,8 @@ select is((select display_name from public.profiles where email = 'bob@example.c
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', true);
 
-insert into public.contacts (id, full_name, relationship_type, last_contacted_at, checkin_interval_days)
-values ('aaaaaaaa-0000-0000-0000-000000000001', 'Ava Example', 'close_friend', current_date - 35, 30);
+insert into public.contacts (id, full_name, relationship_type, last_contacted_at, checkin_interval_days, phone)
+values ('aaaaaaaa-0000-0000-0000-000000000001', 'Ava Example', 'close_friend', current_date - 35, 30, '+919876543210');
 -- Notifications are written by the database only (Phase 7), so the fixture goes in as the owner.
 reset role;
 insert into public.notifications (user_id, contact_id, type, title, due_on, dedupe_key, email_status)
@@ -50,11 +50,11 @@ select throws_ok(
   '42501', null, 'client cannot change email delivery status');
 
 select throws_ok(
-  $$insert into public.contacts (full_name, birthday_month, birthday_day) values ('Bad date', 2, 30)$$,
+  $$insert into public.contacts (full_name, birthday_month, birthday_day, phone) values ('Bad date', 2, 30, '+919876543210')$$,
   '23514', null, 'impossible birthday (30 Feb) is rejected');
 
 select lives_ok(
-  $$insert into public.contacts (full_name, birthday_month, birthday_day) values ('Leap baby', 2, 29)$$,
+  $$insert into public.contacts (full_name, birthday_month, birthday_day, phone) values ('Leap baby', 2, 29, '+919876543210')$$,
   'leap-day birthday is accepted');
 
 -- Scenario 5: logging a call moves last contact forward and completes the overdue reminder.
@@ -74,8 +74,8 @@ delete from public.interactions where contact_id = 'aaaaaaaa-0000-0000-0000-0000
 select is((select last_contacted_at from public.contacts where id = 'aaaaaaaa-0000-0000-0000-000000000001'),
           current_date - 35, 'deleting an interaction recomputes last contact (keeps the date typed on the form)');
 
-insert into public.gift_ideas (contact_id, name, estimated_price)
-values ('aaaaaaaa-0000-0000-0000-000000000001', 'Glaze sampler', 45);
+insert into public.gift_ideas (contact_id, name, estimated_price, priority_rating)
+values ('aaaaaaaa-0000-0000-0000-000000000001', 'Glaze sampler', 45, 3);
 
 select throws_ok(
   $$update public.profiles set timezone = 'Mars/Olympus'$$,
@@ -95,7 +95,7 @@ update public.contacts set full_name = 'Hacked' where id = 'aaaaaaaa-0000-0000-0
 delete from public.contacts where id = 'aaaaaaaa-0000-0000-0000-000000000001';
 
 select throws_ok(
-  $$insert into public.contacts (user_id, full_name) values ('11111111-1111-1111-1111-111111111111', 'Planted')$$,
+  $$insert into public.contacts (user_id, full_name, phone) values ('11111111-1111-1111-1111-111111111111', 'Planted', '+919876543210')$$,
   '42501', null, 'Bob cannot insert a contact into Alice''s account');
 
 select throws_ok(
@@ -104,7 +104,7 @@ select throws_ok(
   '23503', null, 'Bob cannot log an interaction against Alice''s contact');
 
 select throws_ok(
-  $$insert into public.gift_ideas (contact_id, name) values ('aaaaaaaa-0000-0000-0000-000000000001', 'Spy gift')$$,
+  $$insert into public.gift_ideas (contact_id, name, priority_rating) values ('aaaaaaaa-0000-0000-0000-000000000001', 'Spy gift', 3)$$,
   '23503', null, 'Bob cannot attach a gift to Alice''s contact');
 
 -- ── Anonymous visitors

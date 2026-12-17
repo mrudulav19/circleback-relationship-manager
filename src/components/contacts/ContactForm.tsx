@@ -46,6 +46,8 @@ export function ContactForm({ initial, defaults = DEFAULT_CHECKIN_INTERVALS, con
     checkin_interval_days: String(initial?.checkin_interval_days ?? defaults.friend),
     interests: initial?.interests ?? ([] as string[]),
     notes: initial?.notes ?? '',
+    // Reset only when a different person is loaded, never while the same one is being edited.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }), [initial?.id]);
   const [form, setForm] = useState(initialForm);
   const [intervalTouched, setIntervalTouched] = useState(Boolean(initial));

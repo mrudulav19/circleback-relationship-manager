@@ -38,3 +38,8 @@ Thumbs.db
 .vercel
 
 supabase/.branches/
+
+# Playwright
+test-results/
+playwright-report/
+blob-report/

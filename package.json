@@ -3,17 +3,20 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "CircleBack \u2013 Personal Relationship Manager. Remember people. Celebrate moments. Stay connected.",
+  "description": "CircleBack – Personal Relationship Manager. Remember people. Celebrate moments. Stay connected.",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
+    "lint": "oxlint --deny-warnings src supabase/functions e2e",
     "test": "vitest run --exclude \"**/*.integration.test.ts\"",
     "test:watch": "vitest",
     "test:integration": "vitest run src/services/supabaseStore.integration.test.ts supabase/functions/send-reminders/scheduler.integration.test.ts",
+    "test:e2e": "playwright test",
     "db:start": "supabase start",
     "db:test": "supabase test db",
+    "db:lint": "supabase db lint --level warning --fail-on warning",
     "db:reset": "supabase db reset"
   },
   "dependencies": {
@@ -27,11 +30,13 @@
     "react-router-dom": "^7.18.8"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "oxlint": "^1.98.0",
     "supabase": "^3.6.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",

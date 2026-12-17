@@ -76,7 +76,7 @@ export function DashboardPage() {
         <StatCard label="Gifts to prepare" value={giftReminders.length} icon={<Gift size={18} />} tone="lavender" to="/gifts" />
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
         <Card className="lg:col-span-3">
           <CardHeader title="Reach out" subtitle="Overdue and coming up soon" action={<Link to="/people" className="text-sm text-lavender-600 hover:underline">All people</Link>} />
           {needsAttention.length === 0 ? (

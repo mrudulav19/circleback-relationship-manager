@@ -84,7 +84,7 @@ export function ContactProfilePage() {
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="space-y-6">
           <Card>
             <CardHeader title="Staying in touch" />
@@ -100,9 +100,9 @@ export function ContactProfilePage() {
               <div className="grid grid-cols-5 gap-1.5">
                 {INTERACTION_TYPES.map((t) => {
                   const Icon = INTERACTION_ICONS[t];
+                  const label = t === 'other' ? 'Log another kind of interaction' : `Log a ${INTERACTION_LABELS[t].toLowerCase()}`;
                   return (
-                    <button key={t} onClick={() => openLog(t)} title={`Log a ${INTERACTION_LABELS[t].toLowerCase()}`}
-                      aria-label={`Log a ${INTERACTION_LABELS[t].toLowerCase()}`}
+                    <button key={t} onClick={() => openLog(t)} title={label} aria-label={label}
                       className="flex h-10 items-center justify-center rounded-xl bg-cream-100 text-ink-500 ring-1 ring-cream-300 transition hover:bg-sage-50 hover:text-sage-700 hover:ring-sage-200">
                       <Icon size={16} />
                     </button>

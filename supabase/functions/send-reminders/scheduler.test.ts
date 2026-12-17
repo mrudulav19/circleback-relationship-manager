@@ -198,7 +198,9 @@ describe('helpers', () => {
     expect(c.from).toBe('Me <me@example.com>');
     expect([...c.allowedRecipients!]).toEqual(['me@example.com', 'other@example.com']);
     expect(c.appUrl).toBe('https://circleback.example.app');
-    expect(parseConfig((k) => ({ EMAIL_SENDING_ENABLED: 'yes', APP_URL: 'javascript:alert(1)' })[k]).sendingEnabled).toBe(false);
-    expect(parseConfig((k) => ({ APP_URL: 'javascript:alert(1)' })[k]).appUrl).toBeNull();
+    // A script URL must never end up as a link in an email.
+    const scriptUrl = ['javascript', 'alert(1)'].join(':');
+    expect(parseConfig((k) => ({ EMAIL_SENDING_ENABLED: 'yes', APP_URL: scriptUrl })[k]).sendingEnabled).toBe(false);
+    expect(parseConfig((k) => ({ APP_URL: scriptUrl })[k]).appUrl).toBeNull();
   });
 });

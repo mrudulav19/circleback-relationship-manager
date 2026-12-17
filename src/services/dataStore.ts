@@ -10,7 +10,6 @@ import type {
   ReminderPreferences,
   RelationshipType,
 } from '@/types';
-import type { ReminderCandidate } from '@/utils/reminders';
 
 export interface Session {
   user_id: string;
@@ -77,10 +76,16 @@ export interface DataStore {
   updateGift(userId: string, id: string, patch: Partial<GiftInput>): Promise<GiftIdea>;
   deleteGift(userId: string, id: string): Promise<void>;
 
-  // Notifications
+  // Notifications (in-app only: rows created just for email are never listed)
   listNotifications(userId: string): Promise<AppNotification[]>;
-  /** Inserts candidates whose dedupe_key is new; returns the full list. */
-  syncReminders(userId: string, candidates: ReminderCandidate[], emailEnabled: boolean): Promise<AppNotification[]>;
+  /**
+   * Creates the reminders due on the user's local today (duplicates are impossible: one per
+   * dedupe_key), completes check-in reminders that no longer apply, and returns the list.
+   * Supabase: refresh_my_notifications() in the database. Demo: the same rules in the browser.
+   */
+  refreshNotifications(userId: string): Promise<AppNotification[]>;
+  /** Calls `onChange` when the user's notifications change elsewhere (scheduler, other tab). Returns an unsubscribe fn. */
+  subscribeNotifications(userId: string, onChange: () => void): () => void;
   markNotificationRead(userId: string, id: string, read: boolean): Promise<void>;
   markNotificationCompleted(userId: string, id: string, completed: boolean): Promise<void>;
   markAllNotificationsRead(userId: string): Promise<void>;

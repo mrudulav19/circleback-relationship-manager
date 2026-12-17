@@ -1,7 +1,9 @@
 # Reminder logic
 
-Source: `src/utils/checkins.ts`, `src/utils/birthdays.ts`, `src/utils/reminders.ts`.
-Tests: `src/utils/reminders.test.ts`.
+Source: `src/utils/checkins.ts`, `src/utils/birthdays.ts`, `src/utils/reminders.ts` and, in Supabase mode,
+`notification_candidates()` / `generate_notifications()` in the database (same rules, same text).
+Tests: `src/utils/reminders.test.ts`, `supabase/tests/database/notifications.test.sql`.
+How reminders reach the user: [notifications.md](notifications.md).
 
 ## Dates and timezones
 
@@ -63,7 +65,9 @@ fires per day. Postgres runs the same rule in `birthday_reminders_due()`. Detail
 | `birthday_today` | Birthday is today |
 
 Preferences: `notify_checkins`, `notify_birthdays` (upcoming + today), `notify_gifts`.
-`in_app_enabled` controls in-app notifications; `email_enabled` controls email only.
+`in_app_enabled` controls whether new reminders are listed in the app; `email_enabled` controls email only.
+With both off nothing is created. Open check-in reminders whose missed date no longer applies (last contact
+or interval changed) complete themselves on the next generation run.
 
 ## Duplicate prevention
 
@@ -72,12 +76,12 @@ Each candidate has a `dedupe_key`:
 - Check-in: `checkin_overdue:<contact>:<missed next_check_in date>` – one reminder per missed cycle, not one per day.
 - Birthday: `<type>:<contact>:<birthday date>-d<days_before>` – one per rule per year.
 
-The store inserts only unseen keys. In the database this becomes a unique index on
-`(user_id, dedupe_key)` with `insert … on conflict do nothing`, so re-running the
-scheduled job is always safe.
+The store inserts only unseen keys. In the database this is the unique constraint on
+`(user_id, dedupe_key)` with `insert … on conflict do nothing` inside `generate_notifications()`,
+so the app's refresh and the scheduled job can run any number of times, even at once.
 
 ## Email status
 
 `not_requested` · `pending` (queued) · `sent` · `failed` · `skipped` (email off).
-Phase 1 only sets `pending` / `skipped`. Phase 8's Edge Function sends through Resend,
+Generation sets `pending` (email on) or `skipped` (email off). Phase 8's Edge Function sends through Resend,
 and only when `EMAIL_SENDING_ENABLED=true` and the Resend key is configured.

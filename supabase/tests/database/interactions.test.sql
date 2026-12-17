@@ -27,8 +27,10 @@ select is((select last_contacted_manual from public.contacts where id = 'ddddddd
           current_date - 35, 'the date typed on the form is kept as the manual date');
 
 -- ── Scenario 5: logging a phone call
-insert into public.notifications (contact_id, type, title, due_on, dedupe_key)
-values ('dddddddd-0000-0000-0000-000000000001', 'checkin_overdue', 'Reach out to Noor', current_date - 5, 'checkin:d1');
+reset role;
+insert into public.notifications (user_id, contact_id, type, title, due_on, dedupe_key)
+values ((select user_id from public.contacts where id = 'dddddddd-0000-0000-0000-000000000001'), 'dddddddd-0000-0000-0000-000000000001', 'checkin_overdue', 'Reach out to Noor', current_date - 5, 'checkin:d1');
+set local role authenticated;
 
 insert into public.interactions (id, contact_id, type, occurred_on, notes)
 values ('eeeeeeee-0000-0000-0000-000000000001', 'dddddddd-0000-0000-0000-000000000001', 'call', current_date, '  caught up  ');

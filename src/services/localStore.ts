@@ -8,6 +8,7 @@ import { DEFAULT_BIRTHDAY_SCHEDULES, validateBirthdaySchedules } from '@/utils/b
 import { assertValidContact, normalizeContactInput, normalizeContactPatch } from '@/utils/contacts';
 import { applyStatusDates, normalizeGiftPatch, validateGift } from '@/utils/gifts';
 import { addDays, todayInTimeZone } from '@/utils/dates';
+import { generateReminders, isStaleCheckinReminder } from '@/utils/reminders';
 import type { DataStore, Session } from './dataStore';
 import { buildSeed } from './seed';
 
@@ -148,6 +149,10 @@ function completeGiftReminders(db: UserDB, gift: GiftIdea, before?: GiftIdea) {
     n.read_at ??= gift.updated_at;
   }
 }
+
+/** Rows created only for email are not listed (demo data saved before Phase 7 has no flag: shown). */
+const inAppOnly = (list: AppNotification[]) =>
+  list.filter((n) => n.in_app !== false).sort((a, b) => b.due_on.localeCompare(a.due_on) || b.created_at.localeCompare(a.created_at));
 
 function mustFind<T extends { id: string }>(list: T[], id: string, what: string): T {
   const item = list.find((x) => x.id === id);
@@ -378,27 +383,50 @@ export const localStore: DataStore = {
   },
 
   async listNotifications(userId) {
-    return delay(load(userId).notifications);
+    return delay(inAppOnly(load(userId).notifications));
   },
-  syncReminders(userId, candidates, emailEnabled) {
+  /** Mirrors generate_notifications(): stale check-ins complete, new reminders are added once per dedupe key. */
+  refreshNotifications(userId) {
     return mutate(userId, (db) => {
-      const seen = new Set(db.notifications.map((n) => n.dedupe_key));
-      for (const c of candidates) {
-        if (seen.has(c.dedupe_key)) continue; // duplicate prevention
-        seen.add(c.dedupe_key);
-        db.notifications.push({
-          ...c,
-          id: uid(),
-          user_id: userId,
-          read_at: null,
-          completed_at: null,
-          // Real delivery happens in the scheduled Edge Function (Phase 8).
-          email_status: emailEnabled ? 'pending' : 'skipped',
-          created_at: new Date().toISOString(),
-        });
+      const today = todayInTimeZone(db.profile.timezone);
+      const now = new Date().toISOString();
+      const contacts = new Map(db.contacts.map((c) => [c.id, c]));
+      for (const n of db.notifications) {
+        if (isStaleCheckinReminder(n, contacts.get(n.contact_id ?? ''), today)) {
+          n.completed_at = now;
+          n.read_at ??= now;
+        }
       }
-      return db.notifications;
+      const { in_app_enabled, email_enabled } = db.prefs;
+      if (in_app_enabled || email_enabled) {
+        const seen = new Set(db.notifications.map((n) => n.dedupe_key));
+        for (const c of generateReminders(db.contacts, db.gifts, db.prefs, today)) {
+          if (seen.has(c.dedupe_key)) continue; // duplicate prevention
+          seen.add(c.dedupe_key);
+          db.notifications.push({
+            ...c,
+            id: uid(),
+            user_id: userId,
+            read_at: null,
+            completed_at: null,
+            in_app: in_app_enabled,
+            // The demo never sends email; in Supabase mode the Phase 8 worker delivers 'pending' ones.
+            email_status: email_enabled ? 'pending' : 'skipped',
+            created_at: now,
+          });
+        }
+      }
+      return inAppOnly(db.notifications);
     });
+  },
+  subscribeNotifications(userId, onChange) {
+    // Another tab of the demo changed this user's data.
+    const onStorage = (e: StorageEvent) => {
+      if (e.key?.includes(userId)) onChange();
+    };
+    if (typeof window === 'undefined') return () => {};
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   },
   markNotificationRead(userId, id, isRead) {
     return mutate(userId, (db) => {

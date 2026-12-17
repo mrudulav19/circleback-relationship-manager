@@ -5,7 +5,6 @@ import type {
   ReminderPreferences,
 } from '@/types';
 import { todayInTimeZone } from '@/utils/dates';
-import { generateReminders } from '@/utils/reminders';
 import { useAuth } from './useAuth';
 
 interface AppData {
@@ -56,8 +55,27 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const [gifts, setGifts] = useState<GiftIdea[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  // Bumped every minute and when the tab becomes visible again, so "today" follows the
+  // user's clock past midnight and reminders created while the tab slept show up.
+  const [clock, setClock] = useState(() => Date.now());
+  const [wake, setWake] = useState(0);
 
-  const today = useMemo(() => todayInTimeZone(profile?.timezone ?? 'UTC'), [profile?.timezone]);
+  useEffect(() => {
+    const tick = window.setInterval(() => setClock(Date.now()), 60_000);
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      setClock(Date.now());
+      setWake((n) => n + 1);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(tick);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
+
+  // A string: only changes (and re-triggers reminder refreshes) when the local date does.
+  const today = useMemo(() => todayInTimeZone(profile?.timezone ?? 'UTC', new Date(clock)), [profile?.timezone, clock]);
 
   useEffect(() => {
     if (!userId) {
@@ -88,17 +106,41 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     };
   }, [userId, loadAttempt]);
 
-  // In-app reminder generation. In Phase 8 the scheduled Edge Function does this server-side;
-  // the client pass stays as an instant refresh after edits. Dedupe keys make it idempotent.
+  // Reminder refresh: on sign-in, after any change to people, gifts or preferences, when the
+  // local date changes and when the tab wakes up. In Supabase mode the database generates the
+  // reminders (refresh_my_notifications); the Phase 8 scheduler does the same while the app is
+  // closed. Dedupe keys make every run idempotent. Debounced so a burst of edits is one call.
   useEffect(() => {
-    if (!ready || !userId || !prefs || !prefs.in_app_enabled) return;
-    const candidates = generateReminders(contacts, gifts, prefs, today);
-    dataStore
-      .syncReminders(userId, candidates, prefs.email_enabled)
-      .then((list) => setNotifications([...list]))
-      // A failed background refresh must not break the page; the next edit retries.
-      .catch((e) => console.warn('Reminder sync failed', e));
-  }, [ready, userId, contacts, gifts, prefs, today]);
+    if (!ready || !userId) return;
+    let cancelled = false;
+    const t = window.setTimeout(() => {
+      dataStore
+        .refreshNotifications(userId)
+        .then((list) => !cancelled && setNotifications([...list]))
+        // A failed background refresh must not break the page; the next change retries.
+        .catch((e) => console.warn('Reminder refresh failed', e));
+    }, 300);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [ready, userId, contacts, gifts, prefs, today, wake]);
+
+  // Live updates: reminders created by the scheduler or changed in another tab.
+  useEffect(() => {
+    if (!ready || !userId) return;
+    let t: number | undefined;
+    const unsubscribe = dataStore.subscribeNotifications(userId, () => {
+      window.clearTimeout(t);
+      t = window.setTimeout(() => {
+        dataStore.listNotifications(userId).then((list) => setNotifications([...list])).catch(() => {});
+      }, 250);
+    });
+    return () => {
+      window.clearTimeout(t);
+      unsubscribe();
+    };
+  }, [ready, userId]);
 
   const requireUser = useCallback(() => {
     if (!userId) throw new Error('Not signed in');
@@ -119,7 +161,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     const uidv = () => requireUser();
     return {
       ready, error, today, profile, prefs, contacts, interactions, gifts, notifications,
-      unreadCount: notifications.filter((n) => !n.read_at).length,
+      unreadCount: notifications.filter((n) => !n.read_at && !n.completed_at).length,
       contactById: (id) => contacts.find((c) => c.id === id),
       reload: () => setLoadAttempt((n) => n + 1),
 
@@ -182,17 +224,33 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         await dataStore.deleteGift(uidv(), id);
         setGifts((xs) => xs.filter((x) => x.id !== id));
       },
+      // Optimistic: the badge and list update at once, then the stored state is re-read.
       async markNotificationRead(id, read) {
-        await dataStore.markNotificationRead(uidv(), id, read);
-        await reloadNotifications();
+        const at = new Date().toISOString();
+        setNotifications((xs) => xs.map((n) => (n.id === id ? { ...n, read_at: read ? (n.read_at ?? at) : null } : n)));
+        try {
+          await dataStore.markNotificationRead(uidv(), id, read);
+        } finally {
+          await reloadNotifications();
+        }
       },
       async markNotificationCompleted(id, completed) {
-        await dataStore.markNotificationCompleted(uidv(), id, completed);
-        await reloadNotifications();
+        const at = new Date().toISOString();
+        setNotifications((xs) => xs.map((n) => (n.id === id ? { ...n, completed_at: completed ? at : null, read_at: completed ? (n.read_at ?? at) : n.read_at } : n)));
+        try {
+          await dataStore.markNotificationCompleted(uidv(), id, completed);
+        } finally {
+          await reloadNotifications();
+        }
       },
       async markAllNotificationsRead() {
-        await dataStore.markAllNotificationsRead(uidv());
-        await reloadNotifications();
+        const at = new Date().toISOString();
+        setNotifications((xs) => xs.map((n) => (n.read_at ? n : { ...n, read_at: at })));
+        try {
+          await dataStore.markAllNotificationsRead(uidv());
+        } finally {
+          await reloadNotifications();
+        }
       },
     };
   }, [ready, error, today, profile, prefs, contacts, interactions, gifts, notifications, requireUser, reloadNotifications, mergeContacts]);

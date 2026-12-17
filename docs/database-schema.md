@@ -29,7 +29,7 @@ auth.users ─1:1─ profiles               (created by trigger on signup)
 | `contacts` | `id`, `user_id`, `full_name`, `relationship_type` enum, `closeness_level` 1–5, `email`, `phone`, `birthday_month`, `birthday_day`, `birth_year` (optional), `last_contacted_at date` (derived), `last_contacted_manual date` (typed on the form, server-maintained), `checkin_interval_days`, `next_checkin_on date` (generated: `last_contacted_at + checkin_interval_days`), `interests text[]`, `notes`, timestamps |
 | `interactions` | `id`, `user_id`, `contact_id`, `type` enum, `occurred_on date` (1900 to today), `notes` (trimmed, ≤ 5,000), `created_at`, `updated_at` |
 | `gift_ideas` | `id`, `user_id`, `contact_id`, `name` (trimmed, 1–160), `description`, `estimated_price numeric(10,2)` (0–1,000,000), `status` enum, `notes`, `occasion_date`, `purchased_on date`, `given_on date` (both set from the status), timestamps (`created_at` = date added) |
-| `notifications` | `id`, `user_id`, `contact_id`, `type` enum, `title`, `body`, `due_on date`, `dedupe_key`, `read_at`, `completed_at`, `email_status` enum, `email_sent_at`, `email_error`, `created_at` |
+| `notifications` | `id`, `user_id`, `contact_id`, `type` enum, `title`, `body`, `due_on date`, `dedupe_key`, `read_at`, `completed_at`, `email_status` enum, `email_sent_at`, `email_error`, `in_app` (Phase 7), `created_at` |
 
 Enums: `relationship_type` (family, close_friend, friend, colleague, acquaintance),
 `interaction_type` (call, message, video_call, meeting, other), `gift_status` (idea, planned,
@@ -57,7 +57,7 @@ birthday_today), `email_status` (not_requested, pending, sent, failed, skipped).
 `contacts (user_id, relationship_type)`, `contacts (user_id, last_contacted_at)`, `contacts (user_id, next_checkin_on)`, GIN `contacts (interests)`,
 `interactions (user_id, occurred_on desc)`, `interactions (contact_id, occurred_on desc)`,
 `gift_ideas (user_id, status)`, `gift_ideas (contact_id)`, partial `gift_ideas (user_id, given_on desc) where status = 'given'`, `notifications (user_id, created_at desc)`,
-partial `notifications (user_id) where read_at is null`, partial `notifications (created_at) where email_status = 'pending'` (Phase 8 email worker).
+partial `notifications (user_id, due_on desc, created_at desc) where in_app` (notification centre), partial `notifications (user_id) where read_at is null and completed_at is null and in_app` (unread badge), partial `notifications (created_at) where email_status = 'pending'` (Phase 8 email worker).
 
 ## Triggers
 
@@ -88,6 +88,18 @@ See [birthday-reminders.md](birthday-reminders.md).
 `gift_preparation(p_within_days, p_on)`: upcoming birthdays with gift readiness, `SECURITY INVOKER`, not callable by `anon`.
 See [gift-planner.md](gift-planner.md).
 
+## Notification functions (Phase 7)
+
+| Function | Security | Callable by | Purpose |
+|---|---|---|---|
+| `notification_candidates(p_user, p_on)` | invoker | authenticated (own rows via RLS), service role | Reminders due on each user's local date, with text and dedupe key |
+| `generate_notifications(p_user, p_on)` | definer | service role only | Inserts new reminders (`on conflict do nothing`), completes stale check-in reminders; returns how many were new |
+| `refresh_my_notifications()` | definer | authenticated | `generate_notifications(auth.uid())` on the caller's local today |
+| `notification_date_label()`, `notification_name_list()`, `notification_count_label()` | immutable | authenticated, service role | Text helpers matching the app's formatting |
+
+`notifications` is in the `supabase_realtime` publication for the live unread badge.
+See [notifications.md](notifications.md).
+
 ## Row Level Security
 
 RLS is enabled on every table. All policies are `to authenticated` and compare against
@@ -100,7 +112,7 @@ RLS is enabled on every table. All policies are `to authenticated` and compare a
 | `contacts` | own | own | own (contact fields only: not `id`, `user_id`, `created_at`, `updated_at`, `last_contacted_manual`, `next_checkin_on`) | own |
 | `interactions` | own | own | own (`contact_id`, `type`, `occurred_on`, `notes` only) | own |
 | `gift_ideas` | own | own (gift fields only: not `id`, `created_at`, `updated_at`) | own (gift fields only, not `user_id`) | own |
-| `notifications` | own | own, `email_status` limited to `not_requested`/`pending`/`skipped` | own (`read_at`, `completed_at` columns only) | own |
+| `notifications` | own | database only (Phase 7: `generate_notifications()`) | own (`read_at`, `completed_at` columns only) | none (would free the dedupe key); cascades with the contact or account |
 
 The `anon` role has no table privileges at all. Email delivery columns can only be written by
 the server (service role), so a client cannot mark a reminder as emailed.

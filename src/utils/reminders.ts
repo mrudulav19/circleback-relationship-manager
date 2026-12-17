@@ -1,13 +1,14 @@
-import type { Contact, GiftIdea, ISODate, NotificationType, ReminderPreferences } from '@/types';
+import type { AppNotification, Contact, GiftIdea, ISODate, NotificationType, ReminderPreferences } from '@/types';
 import { dueBirthdayRule, getUpcomingBirthday } from './birthdays';
-import { getCheckInInfo } from './checkins';
+import { getCheckInInfo, nextCheckInDate } from './checkins';
 import { formatDate } from './dates';
 import { countLabel, giftPreparation, nameList } from './gifts';
 
 /**
- * Pure reminder engine. The browser uses it for previews; the scheduled Supabase
- * Edge Function (Phase 8) runs the same rules server-side, so reminders fire even
- * when nobody has the app open.
+ * Pure reminder engine, used by the demo store (VITE_DATA_MODE=local).
+ * In Supabase mode the database runs the same rules: notification_candidates() and
+ * generate_notifications() in supabase/migrations/20261217500000_in_app_notifications.sql
+ * produce the same types, text and dedupe keys (checked by the integration tests).
  */
 export interface ReminderCandidate {
   type: NotificationType;
@@ -40,7 +41,7 @@ export function generateReminders(
           type: 'checkin_overdue',
           contact_id: c.id,
           title: `Time to reach out to ${first}`,
-          body: `Your check-in was due ${formatDate(info.nextCheckIn)} (${Math.abs(info.daysUntil)} days ago).`,
+          body: `Your check-in was due ${formatDate(info.nextCheckIn)} (${countLabel(Math.abs(info.daysUntil), 'day')} ago).`,
           due_on: today,
           // One reminder per missed check-in cycle, not one per day.
           dedupe_key: dedupeKey('checkin_overdue', c.id, info.nextCheckIn),
@@ -90,4 +91,19 @@ export function generateReminders(
     }
   }
   return out;
+}
+
+/**
+ * An open check-in reminder that no longer applies: the person is not overdue any more, or is
+ * overdue for a different missed date (last contact or interval changed). Such reminders are
+ * completed automatically. Mirrors the first step of generate_notifications().
+ */
+export function isStaleCheckinReminder(
+  n: Pick<AppNotification, 'type' | 'completed_at' | 'dedupe_key'>,
+  contact: Pick<Contact, 'id' | 'last_contacted_at' | 'checkin_interval_days'> | undefined,
+  today: ISODate,
+): boolean {
+  if (n.type !== 'checkin_overdue' || n.completed_at || !contact) return false;
+  const next = nextCheckInDate(contact.last_contacted_at, contact.checkin_interval_days);
+  return !(next && next < today && n.dedupe_key === dedupeKey('checkin_overdue', contact.id, next));
 }

@@ -1,10 +1,11 @@
 import { clsx } from 'clsx';
 import { LogOut, Menu, Plus, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAppData } from '@/hooks/useAppData';
 import { useAuth } from '@/hooks/useAuth';
 import { dataStore } from '@/services';
+import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { Avatar } from '@/components/ui/Avatar';
 import { ButtonLink } from '@/components/ui/Button';
 import { Logo } from '@/components/ui/Logo';
@@ -66,13 +67,22 @@ export function AppLayout() {
   const { unreadCount } = useAppData();
   const { pathname } = useLocation();
 
+  // Unread count in the browser tab title: "(2) CircleBack".
+  useEffect(() => {
+    const base = document.title.replace(/^\(\d+\+?\) /, '');
+    document.title = unreadCount ? `(${unreadCount > 99 ? '99+' : unreadCount}) ${base}` : base;
+  }, [unreadCount]);
+
   return (
     <div className="min-h-dvh">
       {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col gap-8 border-r border-cream-300/60 bg-cream-50/70 px-4 py-6 lg:flex">
-        <Link to="/" className="px-2">
-          <Logo />
-        </Link>
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col gap-8 border-r border-cream-300/60 bg-cream-50/70 px-4 py-6 lg:flex">
+        <div className="flex items-center justify-between pl-2">
+          <Link to="/">
+            <Logo />
+          </Link>
+          <NotificationBell align="left" />
+        </div>
         <ButtonLink to="/people/new" icon={<Plus size={16} />} className="mx-1">
           Add person
         </ButtonLink>
@@ -92,9 +102,12 @@ export function AppLayout() {
         <Link to="/">
           <Logo />
         </Link>
-        <button onClick={() => setDrawer(true)} className="rounded-xl p-2 text-ink-700 hover:bg-cream-200" aria-label="Open menu">
-          <Menu size={20} />
-        </button>
+        <div className="flex items-center gap-1">
+          <NotificationBell />
+          <button onClick={() => setDrawer(true)} className="rounded-xl p-2 text-ink-700 hover:bg-cream-200" aria-label="Open menu">
+            <Menu size={20} />
+          </button>
+        </div>
       </header>
 
       {drawer && (

@@ -21,6 +21,7 @@ import type { AuthEvent, DataStore, Session } from './dataStore';
  *  - last_contacted_at = later of the date typed on the contact form and the latest interaction,
  *    recomputed on every interaction insert, edit and delete; next_checkin_on is a generated column;
  *  - logging an interaction completes open overdue reminders for that person;
+ *  - notifications are created only by the database (refresh_my_notifications / the Phase 8 scheduler);
  *  - gift purchase/given dates follow the status, and a purchased or given gift completes
  *    open gift preparation reminders for that person.
  */
@@ -341,24 +342,27 @@ export function createSupabaseStore(url: string, key: string, client?: SupabaseC
     // ── Notifications
     async listNotifications(userId) {
       return must(
-        await sb.from('notifications').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(500)
+        await sb.from('notifications').select('*').eq('user_id', userId).eq('in_app', true)
+          .order('due_on', { ascending: false }).order('created_at', { ascending: false }).limit(300)
           .returns<AppNotification[]>(),
         'Notifications',
       );
     },
-    async syncReminders(userId, candidates, emailEnabled) {
-      if (candidates.length) {
-        const rows = candidates.map((c) => ({
-          ...c,
-          user_id: userId,
-          // Real delivery is done by the scheduled Edge Function (Phase 8).
-          email_status: emailEnabled ? 'pending' : 'skipped',
-        }));
-        // ON CONFLICT (user_id, dedupe_key) DO NOTHING: duplicate prevention lives in the database.
-        const { error } = await sb.from('notifications').upsert(rows, { onConflict: 'user_id,dedupe_key', ignoreDuplicates: true });
-        if (error) fail(error);
-      }
+    async refreshNotifications(userId) {
+      // Generation runs in Postgres on the user's own data and local date; clients cannot insert rows.
+      const { error } = await sb.rpc('refresh_my_notifications');
+      if (error) fail(error);
       return store.listNotifications(userId);
+    },
+    subscribeNotifications(userId, onChange) {
+      // Realtime applies the table's RLS policies, so only this user's rows are delivered.
+      const channel = sb
+        .channel(`notifications:${userId}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` }, () => onChange())
+        .subscribe();
+      return () => {
+        void sb.removeChannel(channel);
+      };
     },
     async markNotificationRead(userId, id, isRead) {
       const { error } = await sb.from('notifications')

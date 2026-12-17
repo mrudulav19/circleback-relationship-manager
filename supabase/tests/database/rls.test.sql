@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(30);
+select plan(32);
 
 -- Two users, created the way Supabase Auth does it (fires handle_new_user).
 insert into auth.users (id, email, raw_user_meta_data) values
@@ -119,6 +119,16 @@ select is((select count(*)::int from public.contacts where user_id = '11111111-1
 delete from public.contacts where id = 'aaaaaaaa-0000-0000-0000-000000000001';
 select is((select count(*)::int from public.interactions) + (select count(*)::int from public.gift_ideas)
           + (select count(*)::int from public.notifications), 0, 'deleting a contact removes its interactions, gifts and notifications');
+
+-- Self-heal: a user whose profile is missing gets it back via ensure_my_profile().
+delete from public.reminder_preferences where user_id = '22222222-2222-2222-2222-222222222222';
+delete from public.profiles where id = '22222222-2222-2222-2222-222222222222';
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222","role":"authenticated"}', true);
+select public.ensure_my_profile();
+select is((select count(*)::int from public.profiles), 1, 'ensure_my_profile recreates a missing profile');
+select is((select count(*)::int from public.reminder_preferences), 1, 'ensure_my_profile recreates missing preferences');
+reset role;
 
 select * from finish();
 rollback;

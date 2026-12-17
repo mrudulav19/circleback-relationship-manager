@@ -268,6 +268,36 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
+-- Self-heal for accounts that existed before this migration (or whose bootstrap failed):
+-- creates the caller's missing profile / preferences. Safe to call repeatedly.
+create or replace function public.ensure_my_profile()
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  uid uuid := auth.uid();
+begin
+  if uid is null then
+    raise exception 'not signed in' using errcode = '42501';
+  end if;
+
+  insert into public.profiles (id, email, display_name, timezone)
+  select u.id,
+         coalesce(u.email, ''),
+         left(coalesce(nullif(btrim(u.raw_user_meta_data ->> 'display_name'), ''), split_part(coalesce(u.email, ''), '@', 1)), 80),
+         case when public.is_valid_timezone(u.raw_user_meta_data ->> 'timezone')
+              then u.raw_user_meta_data ->> 'timezone' else 'UTC' end
+    from auth.users u
+   where u.id = uid
+  on conflict (id) do nothing;
+
+  insert into public.reminder_preferences (user_id) values (uid)
+  on conflict (user_id) do nothing;
+end;
+$$;
+
 -- Keep profiles.email in sync when a user changes their login email.
 create or replace function public.handle_user_email_change()
 returns trigger
@@ -373,6 +403,23 @@ grant update (in_app_enabled, email_enabled, notify_checkins, notify_birthdays, 
               due_soon_window_days, checkin_defaults, birthday_schedules)
   on public.reminder_preferences to authenticated;
 
+-- Backfill users who signed up before this migration ran.
+insert into public.profiles (id, email, display_name, timezone)
+select u.id,
+       coalesce(u.email, ''),
+       left(coalesce(nullif(btrim(u.raw_user_meta_data ->> 'display_name'), ''), split_part(coalesce(u.email, ''), '@', 1)), 80),
+       case when public.is_valid_timezone(u.raw_user_meta_data ->> 'timezone')
+            then u.raw_user_meta_data ->> 'timezone' else 'UTC' end
+  from auth.users u
+on conflict (id) do nothing;
+
+insert into public.reminder_preferences (user_id)
+select id from auth.users
+on conflict (user_id) do nothing;
+
 -- Helper functions are internal; triggers call them.
 revoke execute on function public.handle_new_user() from public, anon, authenticated;
 revoke execute on function public.handle_user_email_change() from public, anon, authenticated;
+
+revoke execute on function public.ensure_my_profile() from public, anon;
+grant execute on function public.ensure_my_profile() to authenticated;

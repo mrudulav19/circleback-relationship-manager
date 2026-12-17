@@ -16,8 +16,11 @@ dependency, so `npx supabase …` works after `npm install`.
 ```bash
 npx supabase login                               # opens the browser once
 npx supabase link --project-ref <project-ref>    # ref = the id in your dashboard URL; asks for the DB password
-npx supabase db push                             # applies supabase/migrations/*
+npx supabase db push --remote                    # applies supabase/migrations/* to the linked project
 ```
+
+Without `--remote` the CLI targets a local Docker database and fails with
+`connect ECONNREFUSED 127.0.0.1:54322`.
 
 Check it in the dashboard: **Table Editor** should list `profiles`, `reminder_preferences`,
 `contacts`, `interactions`, `gift_ideas` and `notifications`, each marked RLS enabled.
@@ -38,7 +41,33 @@ default. Keep it on: CircleBack shows a "Check your inbox" screen after sign-up.
 built-in email sender is rate-limited on the free plan (a few emails per hour) and meant for
 testing; connect your own SMTP (e.g. Resend) under **Authentication → Emails → SMTP** before inviting real users.
 
-### 4. Point the app at it
+### 4. Branded emails
+
+`supabase/templates/` holds CircleBack-styled auth emails (cream, lavender and sage, matching the app).
+The local stack uses them automatically. A hosted project needs them pasted once:
+
+1. Dashboard → **Authentication → Emails** (Templates).
+2. For each template below: open it, set the **Subject**, switch the body to the source/HTML view,
+   replace everything with the contents of the HTML file, and **Save**.
+
+| Dashboard template | File | Subject |
+|---|---|---|
+| Confirm signup | `supabase/templates/confirmation.html` | Welcome to CircleBack – confirm your email |
+| Reset password | `supabase/templates/recovery.html` | Reset your CircleBack password |
+| Magic link | `supabase/templates/magic_link.html` | Your CircleBack sign-in link |
+| Invite user | `supabase/templates/invite.html` | You’re invited to CircleBack |
+| Change email address | `supabase/templates/email_change.html` | Confirm your new CircleBack email |
+| Reauthentication | `supabase/templates/reauthentication.html` | Your CircleBack verification code |
+| Password changed (security notification) | `supabase/templates/password_changed_notification.html` | Your CircleBack password was changed |
+
+The templates use Supabase's variables (`{{ .ConfirmationURL }}`, `{{ .Email }}`, `{{ .Token }}`,
+`{{ .NewEmail }}`, `{{ .Data.display_name }}`), so paste them unchanged. Send yourself a test
+sign-up or password reset afterwards.
+
+Don't use `npx supabase config push` for this: `supabase/config.jsonc` holds local-development
+settings (localhost URLs, email confirmation off) that would overwrite your hosted auth settings.
+
+### 5. Point the app at it
 
 Dashboard → **Project Settings → API Keys**: copy the **Publishable key** (`sb_publishable_…`)
 and the project URL (`https://<project-ref>.supabase.co`).
@@ -89,7 +118,7 @@ SUPABASE_TEST_URL=http://127.0.0.1:54321 SUPABASE_TEST_KEY=<PUBLISHABLE_KEY> npm
 npx supabase migration new <short_name>     # creates supabase/migrations/<timestamp>_<short_name>.sql
 # edit the file, then
 npx supabase db reset                      # local
-npx supabase db push                       # hosted
+npx supabase db push --remote              # hosted
 ```
 
 Never edit a migration that has already been pushed; add a new one.
@@ -101,5 +130,7 @@ Never edit a migration that has already been pushed; add a new one.
 | Red "Configuration problem" box on the login page | `VITE_DATA_MODE=supabase` but URL/key missing or wrong in `.env`. Restart `npm run dev` after editing `.env`. |
 | "Please confirm your email address first" | Open the link in the confirmation email, or turn off Confirm email while testing. |
 | Reset link opens "Link expired" | Links are single-use and expire after 1 hour; check the Redirect URLs include your app URL. |
-| `permission denied for table …` | The migration did not run: `npx supabase db push`. |
+| `permission denied for table …`, or "database schema is missing" | The migration did not run: `npx supabase db push --remote`. |
+| `connect ECONNREFUSED 127.0.0.1:54322` on `db push` | Add `--remote`; without it the CLI targets the local Docker stack. |
+| Signed up before running the migration | The migration backfills existing users, and the app also repairs a missing profile on sign-in. |
 | "Too many attempts" / email rate limit | The built-in sender is limited; wait, or configure custom SMTP. |

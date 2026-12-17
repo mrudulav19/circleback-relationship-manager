@@ -98,7 +98,7 @@ Full steps in [docs/supabase-setup.md](docs/supabase-setup.md); the short versio
 ```bash
 npx supabase login
 npx supabase link --project-ref <project-ref>
-npx supabase db push
+npx supabase db push --remote     # --remote = your linked hosted project
 ```
 
 ```dotenv
@@ -142,6 +142,7 @@ circleback-relationship-manager/
 ├── supabase/
 │   ├── config.jsonc         local stack + auth settings
 │   ├── migrations/          SQL schema, triggers, RLS policies
+│   ├── templates/           branded auth emails (confirm, reset, magic link…)
 │   ├── tests/database/      pgTAP tests
 │   └── functions/           Edge Functions (Phase 8)
 ├── screenshots/

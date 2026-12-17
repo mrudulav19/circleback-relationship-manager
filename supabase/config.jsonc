@@ -283,22 +283,43 @@
       //   "sender_name": "Admin"
       // },
 
-      // Uncomment to customize email template
-      // "template": {
-      //   "invite": {
-      //     "subject": "You have been invited",
-      //     "content_path": "./supabase/templates/invite.html"
-      //   }
-      // },
+      // Branded CircleBack emails (supabase/templates). Used by the local stack; for a hosted
+      // project paste them in Dashboard → Authentication → Emails (see docs/supabase-setup.md).
+      "template": {
+        "confirmation": {
+          "subject": "Welcome to CircleBack – confirm your email",
+          "content_path": "./supabase/templates/confirmation.html"
+        },
+        "recovery": {
+          "subject": "Reset your CircleBack password",
+          "content_path": "./supabase/templates/recovery.html"
+        },
+        "magic_link": {
+          "subject": "Your CircleBack sign-in link",
+          "content_path": "./supabase/templates/magic_link.html"
+        },
+        "invite": {
+          "subject": "You’re invited to CircleBack",
+          "content_path": "./supabase/templates/invite.html"
+        },
+        "email_change": {
+          "subject": "Confirm your new CircleBack email",
+          "content_path": "./supabase/templates/email_change.html"
+        },
+        "reauthentication": {
+          "subject": "Your CircleBack verification code",
+          "content_path": "./supabase/templates/reauthentication.html"
+        }
+      },
 
-      // Uncomment to customize notification email template
-      // "notification": {
-      //   "password_changed": {
-      //     "enabled": true,
-      //     "subject": "Your password has been changed",
-      //     "content_path": "./supabase/templates/password_changed_notification.html"
-      //   }
-      // },
+      // Security notice sent after a password change.
+      "notification": {
+        "password_changed": {
+          "enabled": true,
+          "subject": "Your CircleBack password was changed",
+          "content_path": "./supabase/templates/password_changed_notification.html"
+        }
+      },
     },
 
     "sms": {

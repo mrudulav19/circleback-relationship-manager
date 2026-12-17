@@ -58,6 +58,10 @@ partial `notifications (user_id) where read_at is null`, partial `notifications 
 | `interactions_after_delete` | Recomputes `last_contacted_at` from the remaining interactions. |
 | `*_set_updated_at` | Maintains `updated_at`. |
 
+Function `ensure_my_profile()` (callable by signed-in users, `security definer`) recreates the
+caller's missing profile/preferences. The app calls it if a profile is missing, and the migration
+backfills users who signed up before the schema existed.
+
 ## Row Level Security
 
 RLS is enabled on every table. All policies are `to authenticated` and compare against

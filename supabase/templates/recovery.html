@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="x-apple-disable-message-reformatting">
+  <meta name="color-scheme" content="light">
+  <meta name="supported-color-schemes" content="light">
+  <title>Let&#8217;s get you back in</title>
+</head>
+<body style="margin:0;padding:0;background-color:#fbf8f2;">
+  <!-- CircleBack auth email. Colours match the app: cream #fbf8f2, lavender #74639f, sage #637f68, ink #2f2a3a. -->
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#fbf8f2;">Choose a new password. This link expires in 1 hour.</div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#fbf8f2" style="background-color:#fbf8f2;">
+    <tr>
+      <td align="center" style="padding:40px 16px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:520px;">
+          <!-- Logo -->
+          <tr>
+            <td align="left" style="padding:0 8px 20px 8px;">
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td width="36" height="36" align="center" valign="middle" bgcolor="#ebe5f6" style="width:36px;height:36px;border-radius:12px;font-family:Georgia,'Times New Roman',serif;font-size:20px;line-height:36px;color:#74639f;">&#9711;</td>
+                  <td style="padding-left:10px;font-family:Georgia,'Times New Roman',serif;font-size:20px;color:#2f2a3a;">CircleBack</td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <!-- Card -->
+          <tr>
+            <td bgcolor="#ffffff" style="background-color:#ffffff;border:1px solid #e9e0d0;border-radius:24px;padding:36px 36px 8px 36px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td style="font-family:Georgia,'Times New Roman',serif;font-size:26px;line-height:34px;color:#2f2a3a;padding-bottom:14px;">Let&#8217;s get you back in</td>
+                </tr>
+                <tr>
+                  <td style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:24px;color:#4b4558;padding-bottom:20px;">We received a request to reset the password for <strong style="color:#2f2a3a;">{{ .Email }}</strong>. Choose a new one below. The link works once and expires in 1 hour.</td>
+                </tr>
+              <tr>
+                <td align="left" style="padding:8px 0 28px 0;">
+                  <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                    <tr>
+                      <td align="center" bgcolor="#74639f" style="border-radius:999px;">
+                        <a href="{{ .ConfirmationURL }}" target="_blank" style="display:inline-block;padding:14px 30px;font-family:Arial,Helvetica,sans-serif;font-size:15px;font-weight:bold;line-height:20px;color:#ffffff;text-decoration:none;border-radius:999px;">Choose a new password</a>
+                      </td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>
+                <tr>
+                  <td style="font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:20px;color:#77708a;padding-bottom:28px;">Button not working? Copy this link into your browser:<br><a href="{{ .ConfirmationURL }}" style="color:#74639f;word-break:break-all;">{{ .ConfirmationURL }}</a></td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <!-- Footer -->
+          <tr>
+            <td align="center" style="padding:24px 16px 0 16px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:18px;color:#77708a;">
+              <span style="font-family:Georgia,'Times New Roman',serif;font-size:14px;color:#637f68;">Remember people. Celebrate moments. Stay connected.</span><br><br>
+              If you didn&#8217;t ask for this, you can safely ignore this email. Your password stays the same.
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

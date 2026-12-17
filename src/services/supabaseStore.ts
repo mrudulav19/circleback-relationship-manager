@@ -59,6 +59,15 @@ const PREF_COLUMNS = [
 
 export function createSupabaseStore(url: string, key: string, client?: SupabaseClient): DataStore {
   const sb = client ?? createSupabaseClient(url, key);
+  const ensureProfile = async () => {
+    const { error } = await sb.rpc('ensure_my_profile');
+    if (error) {
+      if (/ensure_my_profile|schema cache|does not exist/i.test(error.message)) {
+        throw new Error('The CircleBack database schema is missing. Run `npx supabase db push --remote`, then reload.');
+      }
+      fail(error);
+    }
+  };
   const origin = () => (typeof window !== 'undefined' ? window.location.origin : '');
 
   const store: DataStore = {
@@ -121,6 +130,11 @@ export function createSupabaseStore(url: string, key: string, client?: SupabaseC
 
     // ── Profile & preferences
     async getProfile(userId) {
+      const first = await sb.from('profiles').select('*').eq('id', userId).maybeSingle<Profile>();
+      if (first.error) fail(first.error);
+      if (first.data) return first.data;
+      // Account created before the schema existed: let the database create the missing rows.
+      await ensureProfile();
       return must(await sb.from('profiles').select('*').eq('id', userId).single<Profile>(), 'Profile');
     },
     async updateProfile(userId, patch) {
@@ -131,6 +145,10 @@ export function createSupabaseStore(url: string, key: string, client?: SupabaseC
       );
     },
     async getPreferences(userId) {
+      const first = await sb.from('reminder_preferences').select('*').eq('user_id', userId).maybeSingle<ReminderPreferences>();
+      if (first.error) fail(first.error);
+      if (first.data) return first.data;
+      await ensureProfile();
       return must(
         await sb.from('reminder_preferences').select('*').eq('user_id', userId).single<ReminderPreferences>(),
         'Preferences',

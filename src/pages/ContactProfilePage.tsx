@@ -16,6 +16,9 @@ import { EditableTimeline } from '@/components/interactions/EditableTimeline';
 import { CheckInProgress } from '@/components/interactions/CheckInProgress';
 import { GiftFormModal } from '@/components/gifts/GiftFormModal';
 import { GiftItem } from '@/components/gifts/GiftItem';
+import { DeleteGiftModal } from '@/components/gifts/DeleteGiftModal';
+import { GiftPrepBadge, giftPrepSummary } from '@/components/gifts/GiftPrepList';
+import { giftHistory, giftPreparation, isOpenGift } from '@/utils/gifts';
 import { getCheckInInfo } from '@/utils/checkins';
 import { birthdayPlan, getUpcomingBirthday } from '@/utils/birthdays';
 import { formatDate, formatMonthDay, relativeDays } from '@/utils/dates';
@@ -31,6 +34,8 @@ export function ContactProfilePage() {
   const [logType, setLogType] = useState<InteractionType | undefined>();
   const openLog = (t?: InteractionType) => { setLogType(t); setLogOpen(true); };
   const [giftModal, setGiftModal] = useState<{ open: boolean; gift?: GiftIdea }>({ open: false });
+  const [giftToDelete, setGiftToDelete] = useState<GiftIdea | null>(null);
+  const [giftError, setGiftError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [removing, setRemoving] = useState(false);
 
@@ -42,6 +47,17 @@ export function ContactProfilePage() {
   const bday = getUpcomingBirthday(c, today);
   const history = interactions.filter((i) => i.contact_id === c.id);
   const theirGifts = gifts.filter((g) => g.contact_id === c.id).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const activeGifts = theirGifts.filter((g) => g.status !== 'given');
+  const givenGifts = giftHistory(theirGifts);
+  const prep = giftPreparation(c, gifts, prefs?.birthday_schedules[c.relationship_type] ?? [], today);
+  const advanceGift = async (giftId: string, status: GiftIdea['status']) => {
+    setGiftError(null);
+    try {
+      await data.updateGift(giftId, { status });
+    } catch (e) {
+      setGiftError(e instanceof Error ? e.message : 'Could not update the gift');
+    }
+  };
 
   return (
     <>
@@ -125,15 +141,45 @@ export function ContactProfilePage() {
 
         <div className="space-y-6 lg:col-span-2">
           <Card>
-            <CardHeader title="Gift ideas" subtitle={theirGifts.length ? `${theirGifts.length} saved` : undefined} action={<Button size="sm" variant="secondary" icon={<Gift size={14} />} onClick={() => setGiftModal({ open: true })}>Add idea</Button>} />
-            {theirGifts.length ? (
+            <CardHeader
+              title="Gifts"
+              subtitle={theirGifts.length ? `${activeGifts.filter(isOpenGift).length} open · ${givenGifts.length} given` : undefined}
+              action={
+                <div className="flex items-center gap-3">
+                  {theirGifts.length > 0 && <Link to={`/gifts?person=${c.id}`} className="text-sm text-lavender-600 hover:underline">Planner</Link>}
+                  <Button size="sm" variant="secondary" icon={<Gift size={14} />} onClick={() => setGiftModal({ open: true })}>Add idea</Button>
+                </div>
+              }
+            />
+            {prep && (prep.hasGiftRule || prep.ideas.length > 0 || prep.ready.length > 0) && (
+              <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-lavender-50/70 px-4 py-3 text-sm">
+                <GiftPrepBadge prep={prep} />
+                <span className="text-ink-700">For their birthday {prep.birthday.daysUntil === 0 ? 'today' : relativeDays(prep.birthday.daysUntil)}: {giftPrepSummary(prep)}</span>
+                {prep.reminderOn && prep.state !== 'ready' && <span className="text-xs text-ink-400">Gift reminder {formatDate(prep.reminderOn)}</span>}
+              </div>
+            )}
+            {giftError && <p className="mb-3 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">{giftError}</p>}
+            {activeGifts.length ? (
               <div className="grid gap-3 sm:grid-cols-2">
-                {theirGifts.map((g) => (
-                  <GiftItem key={g.id} gift={g} onAdvance={(s) => data.updateGift(g.id, { status: s })} onEdit={() => setGiftModal({ open: true, gift: g })} onDelete={() => data.deleteGift(g.id)} />
+                {activeGifts.map((g) => (
+                  <GiftItem key={g.id} gift={g} birthdayOf={c} onAdvance={(s) => advanceGift(g.id, s)} onEdit={() => setGiftModal({ open: true, gift: g })} onDelete={() => setGiftToDelete(g)} />
                 ))}
               </div>
             ) : (
               <p className="text-sm text-ink-400">Notice something they'd love? Save it here for their next birthday.</p>
+            )}
+            {givenGifts.length > 0 && (
+              <div className="mt-5">
+                <p className="mb-2 text-xs font-medium tracking-wide text-ink-400 uppercase">Gift history</p>
+                <ul className="divide-y divide-cream-200">
+                  {givenGifts.map((g) => (
+                    <li key={g.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                      <button className="min-w-0 truncate text-left text-ink-700 hover:text-lavender-700" onClick={() => setGiftModal({ open: true, gift: g })}>{g.name}</button>
+                      <span className="shrink-0 text-xs text-ink-400">Given {g.given_on ? formatDate(g.given_on, true) : ''}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
           </Card>
 
@@ -159,8 +205,10 @@ export function ContactProfilePage() {
         onClose={() => setGiftModal({ open: false })}
         contacts={contacts}
         contactId={c.id}
+        today={today}
         onSubmit={(input) => (giftModal.gift ? data.updateGift(giftModal.gift.id, input) : data.createGift(input))}
       />
+      <DeleteGiftModal gift={giftToDelete} onClose={() => setGiftToDelete(null)} onConfirm={(g) => data.deleteGift(g.id)} />
       <DeleteContactModal
         contact={c}
         open={confirmDelete}

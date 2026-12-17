@@ -3,14 +3,14 @@
 ## Overview
 
 ```
- Browser (React + Vite)                         Supabase (Phase 2+)
+ Browser (React + Vite)                         Supabase
 ┌───────────────────────────────┐            ┌──────────────────────────────┐
 │ pages/  ──► hooks/useAppData  │            │ Auth (email + password)      │
 │               │               │   HTTPS    │ Postgres + Row Level Security│
 │               ▼               │ ─────────► │  profiles, contacts, …       │
 │        services/DataStore     │            │ Edge Function: send-reminders│
-│        ├─ localStore (Ph. 1)  │            │   ▲ pg_cron, daily/hourly    │
-│        └─ supabaseStore (Ph.2)│            │   └─► Resend (email)         │
+│        ├─ localStore (demo)   │            │   ▲ pg_cron, daily/hourly    │
+│        └─ supabaseStore       │            │   └─► Resend (email)         │
 │ utils/ reminder engine (pure) │            └──────────────────────────────┘
 └───────────────────────────────┘
 ```
@@ -28,9 +28,29 @@
 
 ## Why a `DataStore` interface
 
-Phase 1 ships the full UI before the backend exists. The UI talks to a `DataStore`;
-`localStore` implements it with `localStorage`. Phase 2 adds `supabaseStore` with the
-same methods. Switching is one line in `src/services/index.ts`, driven by `VITE_DATA_MODE`.
+The UI talks only to a `DataStore`. `localStore` implements it with `localStorage` (demo mode);
+`supabaseStore` implements it with Supabase Auth and PostgREST. `src/services/index.ts` picks one
+from `VITE_DATA_MODE` and shows a configuration error on the login page instead of silently
+falling back if Supabase mode is misconfigured.
+
+## Security model (Supabase mode)
+
+- The browser holds the publishable key and the signed-in user's JWT, nothing else.
+- Row Level Security restricts every table to `user_id = auth.uid()`; the `userId` arguments in
+  the store are for inserts and query plans, not the security boundary.
+- Composite foreign keys `(contact_id, user_id) → contacts (id, user_id)` stop cross-account links.
+- Column-level grants: users can only change `display_name`/`timezone` on profiles and
+  `read_at`/`completed_at` on notifications. Email delivery status is server-only.
+- Signup bootstrap (profile + preferences) runs in a `security definer` trigger on `auth.users`.
+
+## Auth flows
+
+| Flow | How |
+|---|---|
+| Sign up | `auth.signUp` with `display_name` + browser timezone as metadata → trigger creates profile. If email confirmation is on, the app shows "Check your inbox". |
+| Sign in / out | `signInWithPassword` / `signOut`; `onAuthStateChange` keeps tabs in sync and refreshes tokens. |
+| Password reset | `resetPasswordForEmail` with `redirectTo=/reset-password`; the link signs the user in with a recovery session (`PASSWORD_RECOVERY`), the app routes to `/reset-password` and calls `updateUser({ password })`. |
+| Change password | Settings → Change password → same `/reset-password` page while signed in. |
 
 ## Why the reminder engine is pure
 
@@ -43,7 +63,7 @@ always agree.
 
 | Path | Page |
 |---|---|
-| `/login`, `/signup`, `/forgot-password` | Auth |
+| `/login`, `/signup`, `/forgot-password`, `/reset-password` | Auth |
 | `/` | Dashboard |
 | `/people` | People directory |
 | `/people/new`, `/people/:id/edit` | Add / edit contact |
@@ -61,4 +81,4 @@ always agree.
 3. Store inserts the interaction, moves `last_contacted_at` forward (never backwards), and completes the open overdue reminder for that person.
 4. State updates; `getCheckInInfo` recomputes the next check-in and status everywhere.
 
-In Phase 2 step 3 becomes a Postgres trigger, so it is atomic and enforced server-side.
+In Supabase mode step 3 is the `interactions_after_insert` Postgres trigger, so it is atomic and enforced server-side.

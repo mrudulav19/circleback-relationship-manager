@@ -1,34 +1,81 @@
-# Database schema (planned for Phase 2)
+# Database schema
 
-The TypeScript types in `src/types/index.ts` already match these tables. The SQL
-migration lands in `supabase/migrations/` in Phase 2.
+Migration: [`supabase/migrations/20261217000000_initial_schema.sql`](../supabase/migrations/20261217000000_initial_schema.sql)
+Tests: [`supabase/tests/database/rls.test.sql`](../supabase/tests/database/rls.test.sql) (pgTAP, `npm run db:test`)
+
+The TypeScript types in `src/types/index.ts` mirror these tables column for column.
 
 ```
-auth.users ─1:1─ profiles
+auth.users ─1:1─ profiles               (created by trigger on signup)
      │
-     ├─1:1─ reminder_preferences
+     ├─1:1─ reminder_preferences        (created by trigger on signup)
      ├─1:n─ contacts ─1:n─ interactions
      │          ├────1:n─ gift_ideas
-     │          └────1:n─ notifications
+     │          └────1:n─ notifications (contact_id optional)
 ```
 
-| Table | Key columns |
+## Tables
+
+| Table | Columns |
 |---|---|
-| `profiles` | `id` (= auth.users.id), `display_name`, `timezone`, timestamps |
-| `reminder_preferences` | `user_id` PK, `in_app_enabled`, `email_enabled`, `notify_*`, `due_soon_window_days`, `checkin_defaults jsonb`, `birthday_schedules jsonb` |
-| `contacts` | `id`, `user_id`, `full_name`, `relationship_type` enum, `closeness_level 1–5`, `email`, `phone`, `birthday_month`, `birthday_day`, `birth_year`, `last_contacted_at date`, `checkin_interval_days`, `interests text[]`, `notes` |
-| `interactions` | `id`, `user_id`, `contact_id` → contacts (cascade), `type` enum, `occurred_on date`, `notes` |
-| `gift_ideas` | `id`, `user_id`, `contact_id` → contacts (cascade), `name`, `description`, `estimated_price numeric`, `status` enum, `notes`, `occasion_date` |
-| `notifications` | `id`, `user_id`, `contact_id`, `type` enum, `title`, `body`, `due_on date`, `dedupe_key`, `read_at`, `completed_at`, `email_status` enum, `email_sent_at`, `email_error` |
+| `profiles` | `id` PK = `auth.users.id`, `email`, `display_name`, `timezone` (IANA, validated), `created_at`, `updated_at` |
+| `reminder_preferences` | `user_id` PK, `in_app_enabled`, `email_enabled`, `notify_checkins`, `notify_birthdays`, `notify_gifts`, `due_soon_window_days`, `checkin_defaults jsonb`, `birthday_schedules jsonb`, timestamps |
+| `contacts` | `id`, `user_id`, `full_name`, `relationship_type` enum, `closeness_level` 1–5, `email`, `phone`, `birthday_month`, `birthday_day`, `birth_year` (optional), `last_contacted_at date`, `checkin_interval_days`, `interests text[]`, `notes`, timestamps |
+| `interactions` | `id`, `user_id`, `contact_id`, `type` enum, `occurred_on date`, `notes`, `created_at` |
+| `gift_ideas` | `id`, `user_id`, `contact_id`, `name`, `description`, `estimated_price numeric(10,2)`, `status` enum, `notes`, `occasion_date`, timestamps (`created_at` = date added) |
+| `notifications` | `id`, `user_id`, `contact_id`, `type` enum, `title`, `body`, `due_on date`, `dedupe_key`, `read_at`, `completed_at`, `email_status` enum, `email_sent_at`, `email_error`, `created_at` |
 
-Constraints and indexes planned:
+Enums: `relationship_type` (family, close_friend, friend, colleague, acquaintance),
+`interaction_type` (call, message, video_call, meeting, other), `gift_status` (idea, planned,
+purchased, given), `notification_type` (checkin_overdue, upcoming_birthday, gift_preparation,
+birthday_today), `email_status` (not_requested, pending, sent, failed, skipped).
 
-- Check constraints: valid month/day, `closeness_level between 1 and 5`, `checkin_interval_days between 1 and 730`, `estimated_price >= 0`.
-- Unique `(user_id, dedupe_key)` on notifications.
-- Indexes on every `user_id`, `(contact_id, occurred_on desc)`, `(user_id, read_at)`, `(birthday_month, birthday_day)`.
-- Trigger: after insert on interactions → move `contacts.last_contacted_at` forward.
-- Trigger: on new auth user → create profile + default preferences.
+## Constraints
 
-Row Level Security: enabled on every table, with `user_id = auth.uid()` for select,
-insert, update and delete. Child rows also check that the referenced contact belongs
-to the same user.
+- Birthdays: month and day are set together, must be a real calendar date (29 Feb allowed), and a birth year needs a birthday.
+- `closeness_level` 1–5, `checkin_interval_days` 1–730, `due_soon_window_days` 0–30, `estimated_price ≥ 0`, length limits on text.
+- `profiles.timezone` must be a timezone Postgres knows (`pg_timezone_names`).
+- `notifications (user_id, dedupe_key)` is unique: the database itself prevents duplicate reminders.
+- **Ownership-safe foreign keys**: `interactions`, `gift_ideas` and `notifications` reference
+  `contacts (id, user_id)`, not just `contacts (id)`. A row can only point at a contact owned by the
+  same user, even if someone guesses another user's contact id.
+- Deleting a contact cascades to its interactions, gifts and notifications. Deleting an auth user cascades to everything.
+
+## Indexes
+
+`contacts (user_id)`, `contacts (user_id, full_name)`, partial `contacts (user_id, birthday_month, birthday_day)`,
+`interactions (user_id, occurred_on desc)`, `interactions (contact_id, occurred_on desc)`,
+`gift_ideas (user_id, status)`, `gift_ideas (contact_id)`, `notifications (user_id, created_at desc)`,
+partial `notifications (user_id) where read_at is null`, partial `notifications (created_at) where email_status = 'pending'` (Phase 8 email worker).
+
+## Triggers
+
+| Trigger | What it does |
+|---|---|
+| `on_auth_user_created` | Creates `profiles` + `reminder_preferences`. Display name and timezone come from signup metadata; invalid timezones fall back to UTC. |
+| `on_auth_user_email_changed` | Keeps `profiles.email` in sync. |
+| `interactions_after_insert` | `last_contacted_at = greatest(current, occurred_on)` and completes open `checkin_overdue` notifications for that contact, in the same transaction. |
+| `interactions_after_delete` | Recomputes `last_contacted_at` from the remaining interactions. |
+| `*_set_updated_at` | Maintains `updated_at`. |
+
+## Row Level Security
+
+RLS is enabled on every table. All policies are `to authenticated` and compare against
+`(select auth.uid())` (evaluated once per query, not per row).
+
+| Table | select | insert | update | delete |
+|---|---|---|---|---|
+| `profiles` | own | trigger only | own (`display_name`, `timezone` columns only) | via auth user |
+| `reminder_preferences` | own | trigger only | own (preference columns only) | via auth user |
+| `contacts`, `interactions`, `gift_ideas` | own | own | own | own |
+| `notifications` | own | own, `email_status` limited to `not_requested`/`pending`/`skipped` | own (`read_at`, `completed_at` columns only) | own |
+
+The `anon` role has no table privileges at all. Email delivery columns can only be written by
+the server (service role), so a client cannot mark a reminder as emailed.
+
+## Verified by tests
+
+`supabase/tests/database/rls.test.sql` (30 checks) and `src/services/supabaseStore.integration.test.ts`
+(7 end-to-end tests through Supabase Auth and the REST API) cover: signup bootstrap, duplicate
+prevention, server-only email status, birthday and timezone validation, last-contact triggers,
+cascades, and two users unable to read, change, delete or attach data to each other's records.

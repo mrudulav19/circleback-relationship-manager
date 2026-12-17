@@ -9,9 +9,9 @@ import type { DataStore, Session } from './dataStore';
 import { buildSeed } from './seed';
 
 /**
- * PHASE 1 DEMO STORE – browser localStorage, no network.
+ * DEMO STORE (VITE_DATA_MODE=local) – browser localStorage, no network.
  * Every record is namespaced by user id so separate accounts stay separate on one device.
- * Passwords are NOT stored securely here; this is a UI demo only. Phase 2 replaces it with Supabase Auth + RLS.
+ * Passwords are NOT stored securely here; this is a UI demo only. Use VITE_DATA_MODE=supabase for real auth.
  */
 
 interface UserDB {
@@ -58,9 +58,9 @@ function guessTimezone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 }
 
-function createUserDB(userId: string, email: string, displayName: string, seed: boolean): UserDB {
+function createUserDB(userId: string, email: string, displayName: string, tz: string, seed: boolean): UserDB {
   const now = new Date().toISOString();
-  const timezone = guessTimezone();
+  const timezone = tz || guessTimezone();
   const data = seed ? buildSeed(userId, todayInTimeZone(timezone)) : { contacts: [], interactions: [], gifts: [] };
   return {
     profile: { id: userId, email, display_name: displayName, timezone, created_at: now, updated_at: now },
@@ -99,7 +99,18 @@ export const localStore: DataStore = {
     return delay(read<Session | null>(KEY_SESSION, null));
   },
 
-  async signUp(email, password, displayName) {
+  onAuthStateChange(listener) {
+    // Mirror sign-in/out made in another tab.
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== KEY_SESSION) return;
+      const s = read<Session | null>(KEY_SESSION, null);
+      listener(s ? 'SIGNED_IN' : 'SIGNED_OUT', s);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  },
+
+  async signUp(email, password, displayName, timezone) {
     const accounts = read<Accounts>(KEY_ACCOUNTS, {});
     const key = email.trim().toLowerCase();
     if (accounts[key]) throw new Error('An account with this email already exists.');
@@ -108,10 +119,10 @@ export const localStore: DataStore = {
     accounts[key] = { user_id, password };
     write(KEY_ACCOUNTS, accounts);
     // Seed demo people so a fresh account can explore every screen.
-    save(user_id, createUserDB(user_id, key, displayName || key.split('@')[0], true));
+    save(user_id, createUserDB(user_id, key, displayName || key.split('@')[0], timezone, true));
     const session = { user_id, email: key };
     write(KEY_SESSION, session);
-    return delay(session);
+    return delay({ session });
   },
 
   async signIn(email, password) {
@@ -130,7 +141,17 @@ export const localStore: DataStore = {
   },
 
   async requestPasswordReset() {
-    // Demo mode cannot send email. Supabase Auth handles this in Phase 2.
+    // Demo mode cannot send email. Use VITE_DATA_MODE=supabase for real reset emails.
+    return delay(undefined);
+  },
+
+  async updatePassword(password) {
+    const session = read<Session | null>(KEY_SESSION, null);
+    if (!session) throw new Error('Sign in first.');
+    if (password.length < 8) throw new Error('Password must be at least 8 characters.');
+    const accounts = read<Accounts>(KEY_ACCOUNTS, {});
+    accounts[session.email] = { user_id: session.user_id, password };
+    write(KEY_ACCOUNTS, accounts);
     return delay(undefined);
   },
 

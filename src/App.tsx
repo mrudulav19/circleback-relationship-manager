@@ -3,7 +3,7 @@ import { AppDataProvider, useAppData } from '@/hooks/useAppData';
 import { useAuth } from '@/hooks/useAuth';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { LogoMark } from '@/components/ui/Logo';
-import { AuthPage, ForgotPasswordPage } from '@/pages/AuthPage';
+import { AuthPage, ForgotPasswordPage, ResetPasswordPage } from '@/pages/AuthPage';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { PeoplePage } from '@/pages/PeoplePage';
 import { ContactFormPage } from '@/pages/ContactFormPage';
@@ -32,9 +32,11 @@ function DataGate() {
 }
 
 function RequireAuth() {
-  const { session, loading } = useAuth();
+  const { session, loading, recovering } = useAuth();
   if (loading) return <Splash />;
   if (!session) return <Navigate to="/login" replace />;
+  // A reset-password link signs the user in; make them choose a new password first.
+  if (recovering) return <Navigate to="/reset-password" replace />;
   return (
     <AppDataProvider>
       <DataGate />
@@ -48,6 +50,7 @@ export default function App() {
       <Route path="/login" element={<AuthPage mode="login" />} />
       <Route path="/signup" element={<AuthPage mode="signup" />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route element={<RequireAuth />}>
         <Route element={<AppLayout />}>
           <Route index element={<DashboardPage />} />

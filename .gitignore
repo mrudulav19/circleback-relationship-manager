@@ -36,3 +36,5 @@ Thumbs.db
 
 # Vercel
 .vercel
+
+supabase/.branches/

@@ -16,20 +16,32 @@ export interface Session {
   email: string;
 }
 
+/** Auth events the UI reacts to. PASSWORD_RECOVERY = user arrived from a reset-password email. */
+export type AuthEvent = 'SIGNED_IN' | 'SIGNED_OUT' | 'PASSWORD_RECOVERY' | 'UPDATED';
+
+export interface SignUpResult {
+  /** null when the project requires email confirmation before the first sign-in. */
+  session: Session | null;
+}
+
 /**
  * Every data access in the app goes through this interface.
- * Phase 1 ships `localStore` (browser storage, demo data).
- * Phase 2 adds `supabaseStore` with the same contract, backed by Postgres + RLS.
+ * `localStore`: browser storage with demo data (VITE_DATA_MODE=local).
+ * `supabaseStore`: Supabase Auth + Postgres with Row Level Security (VITE_DATA_MODE=supabase).
  */
 export interface DataStore {
   readonly mode: 'local' | 'supabase';
 
   // Auth
   getSession(): Promise<Session | null>;
-  signUp(email: string, password: string, displayName: string): Promise<Session>;
+  /** Subscribe to sign-in/out from other tabs, token refresh and recovery links. Returns an unsubscribe fn. */
+  onAuthStateChange(listener: (event: AuthEvent, session: Session | null) => void): () => void;
+  signUp(email: string, password: string, displayName: string, timezone: string): Promise<SignUpResult>;
   signIn(email: string, password: string): Promise<Session>;
   signOut(): Promise<void>;
   requestPasswordReset(email: string): Promise<void>;
+  /** Sets a new password for the signed-in (or recovering) user. */
+  updatePassword(password: string): Promise<void>;
 
   // Profile & preferences
   getProfile(userId: string): Promise<Profile>;

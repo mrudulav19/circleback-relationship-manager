@@ -21,18 +21,18 @@ for the right moment, and keeps a gentle timeline of your conversations.
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Project setup, design system, all pages, reminder engine, demo data store | ✅ Done |
-| 2 | Supabase schema, RLS, Supabase Auth | ⏳ Next |
-| 3–4 | Contacts + interactions on Supabase | ⏳ |
+| 2 | Supabase schema, RLS, Supabase Auth, `supabaseStore` | ✅ Done |
+| 3–4 | Contacts + interactions on Supabase | ⏳ Next |
 | 5–6 | Birthday + gift reminders on Supabase | ⏳ |
 | 7 | In-app notifications from the database | ⏳ |
 | 8 | Scheduled Edge Function + Resend email | ⏳ |
 | 9 | Security tests, RLS tests, bug fixing | ⏳ |
 | 10 | Deployment (Vercel) and final docs | ⏳ |
 
-> **Phase 1 runs entirely in the browser.** Data is kept in `localStorage` through a
-> `DataStore` interface (`src/services/localStore.ts`). Phase 2 adds a Supabase
-> implementation of the same interface, so the UI does not change.
-> Demo-mode limitations are listed under [Known limitations](#known-limitations-phase-1).
+> **Two data modes, one UI.** Every read and write goes through a `DataStore` interface.
+> `VITE_DATA_MODE=local` runs a browser-only demo with fictional people (no backend needed).
+> `VITE_DATA_MODE=supabase` uses real accounts, Postgres and Row Level Security.
+> See [Known limitations](#known-limitations).
 
 ## Features
 
@@ -68,7 +68,7 @@ All people in the screenshots are fictional demo data.
 | Frontend | React 19, TypeScript, Vite |
 | Styling | Tailwind CSS v4, self-hosted Inter + Fraunces fonts, lucide icons |
 | Routing | React Router |
-| Database / Auth | Supabase PostgreSQL, Supabase Auth, Row Level Security *(Phase 2)* |
+| Database / Auth | Supabase PostgreSQL, Supabase Auth, Row Level Security, pgTAP tests |
 | Scheduled jobs | Supabase Edge Functions + `pg_cron` *(Phase 8)* |
 | Email | Resend *(Phase 8)* |
 | Tests | Vitest |
@@ -84,18 +84,39 @@ Requirements: Node.js 20+ and npm.
 git clone https://github.com/<your-username>/circleback-relationship-manager.git
 cd circleback-relationship-manager
 npm install
-cp .env.example .env        # Phase 1 needs no real values
+cp .env.example .env        # demo mode needs no real values
 npm run dev                 # http://localhost:5173
 ```
 
-Create an account on the sign-up page (any email, password of 8+ characters).
-New demo accounts are seeded with fictional people positioned around today's date,
-so every screen has something to show.
+**Demo mode** (`VITE_DATA_MODE=local`, the default): create an account with any email and an
+8+ character password. Demo accounts are seeded with fictional people positioned around today's
+date, so every screen has something to show. Data stays in this browser.
+
+**Supabase mode**: create a free Supabase project, apply the migrations and set three variables.
+Full steps in [docs/supabase-setup.md](docs/supabase-setup.md); the short version:
+
+```bash
+npx supabase login
+npx supabase link --project-ref <project-ref>
+npx supabase db push --remote     # --remote = your linked hosted project
+```
+
+```dotenv
+# .env
+VITE_DATA_MODE=supabase
+VITE_SUPABASE_URL=https://<project-ref>.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+```
+
+Then add `http://localhost:5173/**` under Authentication → URL Configuration → Redirect URLs.
 
 | Command | What it does |
 |---|---|
 | `npm run dev` | Start the dev server |
 | `npm test` | Run the unit tests (reminder engine) |
+| `npm run db:start` | Start a local Supabase stack in Docker and apply migrations |
+| `npm run db:test` | Run the pgTAP database tests (RLS, triggers, constraints) |
+| `npm run test:integration` | End-to-end tests of `supabaseStore` against a local stack (see setup doc) |
 | `npm run typecheck` | Type-check the project |
 | `npm run build` | Type-check and build to `dist/` |
 | `npm run preview` | Serve the production build |
@@ -114,12 +135,15 @@ circleback-relationship-manager/
 │   │   └── gifts/           Gift form, gift card
 │   ├── pages/               one file per route
 │   ├── hooks/               useAuth, useAppData, useContactInsights
-│   ├── services/            DataStore interface + local implementation + seed
-│   ├── lib/                 small helpers
+│   ├── services/            DataStore interface, supabaseStore, localStore (demo) + seed
+│   ├── lib/                 Supabase client, env config, helpers
 │   ├── types/               domain types (mirror the database schema)
 │   └── utils/               dates, check-ins, birthdays, reminder engine (+ tests)
 ├── supabase/
-│   ├── migrations/          SQL migrations (Phase 2)
+│   ├── config.jsonc         local stack + auth settings
+│   ├── migrations/          SQL schema, triggers, RLS policies
+│   ├── templates/           branded auth emails (confirm, reset, magic link…)
+│   ├── tests/database/      pgTAP tests
 │   └── functions/           Edge Functions (Phase 8)
 ├── screenshots/
 ├── docs/                    architecture, reminder logic, database schema
@@ -132,12 +156,14 @@ circleback-relationship-manager/
 
 - [Architecture](docs/architecture.md)
 - [Reminder logic](docs/reminder-logic.md)
-- [Database schema (planned)](docs/database-schema.md)
+- [Supabase setup](docs/supabase-setup.md)
+- [Database schema and RLS](docs/database-schema.md)
 - [Git workflow](docs/git-workflow.md)
 
 ## Test scenarios
 
-`src/utils/reminders.test.ts` covers the core rules:
+`src/utils/reminders.test.ts` covers the reminder rules; `supabase/tests/database/rls.test.sql` and
+`src/services/supabaseStore.integration.test.ts` cover the database and security rules:
 
 | # | Scenario | Covered by |
 |---|---|---|
@@ -145,29 +171,31 @@ circleback-relationship-manager/
 | 2 | Best friend birthday in 7 days → preparation reminder | unit test |
 | 3 | Best friend birthday tomorrow → gift preparation reminder | unit test |
 | 4 | Birthday today → birthday notification | unit test |
-| 5 | Logging a call updates last contact and next check-in | unit test + browser check |
-| 6 | Email off → in-app continues, email stops | preference flag in Phase 1; delivery in Phase 8 |
-| 7 | Two users cannot see each other's data | per-user storage in Phase 1; enforced by RLS from Phase 2 |
+| 5 | Logging a call updates last contact and next check-in | unit test + database trigger test + integration test |
+| 6 | Email off → in-app continues, email stops | integration test (`email_status = skipped`); delivery in Phase 8 |
+| 7 | Two users cannot see each other's data | RLS: pgTAP tests + integration test (read, update, delete, insert, cross-linking) |
 
 Also tested: leap-day birthdays, year rollover, timezone-aware "today", dedupe keys, per-type preferences.
 
-## Known limitations (Phase 1)
+## Known limitations
 
-- Accounts and data live in the browser's `localStorage`. Passwords are **not** stored securely. This is a UI demo, not an auth system; Supabase Auth replaces it in Phase 2.
-- Password reset shows the flow but sends no email.
+- **Demo mode** keeps accounts and data in the browser's `localStorage` and does **not** store passwords securely. It exists so the UI can be explored without a backend. Use Supabase mode for real data.
 - Reminders are generated when the app is open. Server-side scheduling (works with the browser closed) arrives in Phase 8.
-- No emails are sent. Notifications show "Email queued" or "Email off" depending on your settings.
+- No reminder emails are sent yet. Notifications show "Email queued" or "Email off" depending on your settings. (Supabase Auth does send sign-up and password-reset emails.)
 
 ## Deployment
 
 The app is a static Vite build. On Vercel: import the repository, framework preset **Vite**,
 build command `npm run build`, output `dist`. `vercel.json` rewrites all routes to `index.html`.
-Environment variables are added in Phase 2.
+Add `VITE_DATA_MODE`, `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in Vercel → Project → Settings → Environment Variables,
+and add the Vercel URL to Supabase's Site URL and Redirect URLs.
 
 ## Security and privacy
 
 - `.env`, keys and tokens are git-ignored; only `.env.example` with placeholders is committed.
-- Only the Supabase **anon** key will ever reach the browser. The service-role key and Resend key stay in Edge Function secrets.
+- Only the Supabase **publishable** (anon) key reaches the browser; the app refuses to start with a secret/service-role key. Secret keys and the Resend key stay in Edge Function secrets.
+- Row Level Security on every table limits each user to their own rows; anonymous visitors have no table access.
+- Foreign keys include `user_id`, so nobody can attach an interaction, gift or notification to another user's contact.
 - Never commit real contact data. The seed data is fictional.
 
 ## License

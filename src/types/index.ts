@@ -1,4 +1,4 @@
-/** Domain types. Field names mirror the planned Supabase schema (snake_case). */
+/** Domain types. Field names mirror the Supabase schema in supabase/migrations (snake_case). */
 
 export type ISODate = string; // calendar date, "YYYY-MM-DD"
 export type ISODateTime = string; // full timestamp, ISO 8601
@@ -97,6 +97,9 @@ export interface AppNotification {
   read_at: ISODateTime | null;
   completed_at: ISODateTime | null;
   email_status: EmailStatus;
+  /** Set by the server-side email worker only. */
+  email_sent_at?: ISODateTime | null;
+  email_error?: string | null;
   created_at: ISODateTime;
 }
 

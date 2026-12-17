@@ -28,11 +28,12 @@ export default defineConfig({
     { name: 'mobile', use: { ...devices['Pixel 7'], launchOptions: { executablePath } } },
   ],
   webServer: {
-    command: `npm run build && npx vite preview --port ${PORT} --strictPort --bypass-lock`,
+    command: `npm run build && npx vite preview --host 127.0.0.1 --port ${PORT} --strictPort --bypass-lock`,
     url: `http://127.0.0.1:${PORT}/login`,
     // Demo mode, whatever a local .env says: process env wins over .env files in Vite.
     env: { VITE_DATA_MODE: 'local' },
     reuseExistingServer: !process.env.CI,
+    stdout: 'pipe',
     timeout: 120_000,
   },
 });

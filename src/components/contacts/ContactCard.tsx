@@ -23,7 +23,10 @@ export function ContactCard({ item }: { item: ContactWithStatus }) {
       <div className="flex items-center justify-between gap-2 border-t border-cream-200 pt-3 text-sm">
         <span className="text-ink-500">
           {checkIn.nextCheckIn ? (
-            <>Check in {relativeDays(checkIn.daysUntil)}<span className="hidden sm:inline"> · {formatDate(checkIn.nextCheckIn)}</span></>
+            <>
+              {checkIn.daysUntil < 0 ? `Check-in was due ${relativeDays(checkIn.daysUntil)}` : checkIn.daysUntil === 0 ? 'Check in today' : `Next check-in ${relativeDays(checkIn.daysUntil)}`}
+              <span className="hidden sm:inline"> · {formatDate(checkIn.nextCheckIn)}</span>
+            </>
           ) : (
             'No contact logged yet'
           )}

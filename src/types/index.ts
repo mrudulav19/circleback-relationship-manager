@@ -15,8 +15,9 @@ export type GiftStatus = (typeof GIFT_STATUSES)[number];
 export const NOTIFICATION_TYPES = ['checkin_overdue', 'upcoming_birthday', 'gift_preparation', 'birthday_today'] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
+export const CLOSENESS_LEVELS = [1, 2, 3, 4, 5] as const;
 /** 1 = distant … 5 = inner circle */
-export type ClosenessLevel = 1 | 2 | 3 | 4 | 5;
+export type ClosenessLevel = (typeof CLOSENESS_LEVELS)[number];
 
 export type CheckInStatus = 'on_track' | 'due_soon' | 'overdue';
 

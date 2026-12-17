@@ -3,6 +3,7 @@ import { AppDataProvider, useAppData } from '@/hooks/useAppData';
 import { useAuth } from '@/hooks/useAuth';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { LogoMark } from '@/components/ui/Logo';
+import { Button } from '@/components/ui/Button';
 import { AuthPage, ForgotPasswordPage, ResetPasswordPage } from '@/pages/AuthPage';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { PeoplePage } from '@/pages/PeoplePage';
@@ -25,9 +26,24 @@ function Splash({ message }: { message?: string }) {
 }
 
 function DataGate() {
-  const { ready, error } = useAppData();
-  if (error) return <Splash message={error} />;
-  if (!ready) return <Splash />;
+  const { ready, error, reload } = useAppData();
+  const { signOut } = useAuth();
+  if (error) {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 px-6 text-center" role="alert">
+        <LogoMark size={48} />
+        <div>
+          <h1 className="text-xl font-medium">We couldn't load your circle</h1>
+          <p className="mt-1 max-w-md text-sm text-ink-500">{error}</p>
+        </div>
+        <div className="flex gap-2">
+          <Button onClick={reload}>Try again</Button>
+          <Button variant="ghost" onClick={() => void signOut()}>Sign out</Button>
+        </div>
+      </div>
+    );
+  }
+  if (!ready) return <Splash message="Loading your circle…" />;
   return <Outlet />;
 }
 

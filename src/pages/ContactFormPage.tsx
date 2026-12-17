@@ -7,7 +7,7 @@ import { NotFoundPage } from './NotFoundPage';
 export function ContactFormPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { contactById, createContact, updateContact, today, prefs } = useAppData();
+  const { contactById, createContact, updateContact, today, prefs, contacts } = useAppData();
   const existing = id ? contactById(id) : undefined;
   if (id && !existing) return <NotFoundPage />;
 
@@ -15,11 +15,13 @@ export function ContactFormPage() {
     <div className="mx-auto max-w-3xl">
       <PageHeader title={existing ? `Edit ${existing.full_name}` : 'Add a person'} subtitle={existing ? undefined : 'Someone you would like to stay close to.'} />
       <ContactForm
+        key={existing?.id ?? 'new'}
         initial={existing}
+        contacts={contacts}
         defaults={prefs?.checkin_defaults}
         today={today}
         submitLabel={existing ? 'Save changes' : 'Add person'}
-        onCancel={() => navigate(-1)}
+        onCancel={() => navigate(existing ? `/people/${existing.id}` : '/people')}
         onSubmit={async (input) => {
           if (existing) {
             await updateContact(existing.id, input);

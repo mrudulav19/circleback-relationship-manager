@@ -36,10 +36,9 @@ export function GiftsPage() {
     setParams(next, { replace: true });
   };
 
-  const nameOf = (id: string) => contactById(id)?.full_name;
   const visible = useMemo(
-    () => searchGifts(gifts.filter((g) => !who || g.contact_id === who), q, nameOf),
-    [gifts, who, q, contacts],
+    () => searchGifts(gifts.filter((g) => !who || g.contact_id === who), q, (id) => contactById(id)?.full_name),
+    [gifts, who, q, contactById],
   );
   const history = useMemo(() => giftHistory(visible), [visible]);
   const historyByYear = useMemo(() => {
@@ -113,7 +112,7 @@ export function GiftsPage() {
           )}
         </Card>
       ) : (
-        <div className="grid gap-5 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
           {BOARD.map((status) => {
             const list = visible.filter((g) => g.status === status).sort((a, b) => b.created_at.localeCompare(a.created_at));
             return (

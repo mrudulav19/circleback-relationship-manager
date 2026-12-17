@@ -6,8 +6,10 @@ Migrations:
 - [`20261217200000_relationship_tracking.sql`](../supabase/migrations/20261217200000_relationship_tracking.sql): derived last-contact date, generated next check-in, editable interactions, date validation, interval-default validation (Phase 4)
 - [`20261217300000_birthday_reminders.sql`](../supabase/migrations/20261217300000_birthday_reminders.sql): birthday functions and schedule validation (Phase 5)
 - [`20261217400000_gift_planner.sql`](../supabase/migrations/20261217400000_gift_planner.sql): gift purchase/given dates, gift normalisation and constraints, completing gift reminders, `gift_preparation()`, gift column grants (Phase 6)
+- [`20261217500000_in_app_notifications.sql`](../supabase/migrations/20261217500000_in_app_notifications.sql) and [`20261217600000_scheduled_email.sql`](../supabase/migrations/20261217600000_scheduled_email.sql): notifications and the email scheduler (Phases 7 and 8, see [notifications.md](notifications.md) and [email-reminders.md](email-reminders.md))
+- [`20261217700000_security_hardening.sql`](../supabase/migrations/20261217700000_security_hardening.sql): revokes `TRUNCATE`/`REFERENCES`/`TRIGGER` from clients, server-only rows and insert columns, closed default privileges for new objects (Phase 9, see [security.md](security.md))
 
-Tests: [`rls.test.sql`](../supabase/tests/database/rls.test.sql), [`contacts.test.sql`](../supabase/tests/database/contacts.test.sql) [`interactions.test.sql`](../supabase/tests/database/interactions.test.sql), [`birthdays.test.sql`](../supabase/tests/database/birthdays.test.sql) and [`gifts.test.sql`](../supabase/tests/database/gifts.test.sql) (pgTAP, `npm run db:test`)
+Tests: [`security.test.sql`](../supabase/tests/database/security.test.sql), [`rls.test.sql`](../supabase/tests/database/rls.test.sql), [`contacts.test.sql`](../supabase/tests/database/contacts.test.sql) [`interactions.test.sql`](../supabase/tests/database/interactions.test.sql), [`birthdays.test.sql`](../supabase/tests/database/birthdays.test.sql) and [`gifts.test.sql`](../supabase/tests/database/gifts.test.sql) (pgTAP, `npm run db:test`)
 
 The TypeScript types in `src/types/index.ts` mirror these tables column for column.
 
@@ -123,17 +125,20 @@ RLS is enabled on every table. All policies are `to authenticated` and compare a
 |---|---|---|---|---|
 | `profiles` | own | trigger only | own (`display_name`, `timezone` columns only) | via auth user |
 | `reminder_preferences` | own | trigger only | own (preference columns only, incl. `email_hour`; not `email_last_sent_on`) | via auth user |
-| `contacts` | own | own | own (contact fields only: not `id`, `user_id`, `created_at`, `updated_at`, `last_contacted_manual`, `next_checkin_on`) | own |
-| `interactions` | own | own | own (`contact_id`, `type`, `occurred_on`, `notes` only) | own |
+| `contacts` | own | own (contact fields, `id`, `user_id`) | own (contact fields only: not `id`, `user_id`, `created_at`, `updated_at`, `last_contacted_manual`, `next_checkin_on`) | own |
+| `interactions` | own | own (`id`, `user_id`, `contact_id`, `type`, `occurred_on`, `notes`) | own (`contact_id`, `type`, `occurred_on`, `notes` only) | own |
 | `gift_ideas` | own | own (gift fields only: not `id`, `created_at`, `updated_at`) | own (gift fields only, not `user_id`) | own |
 | `notifications` | own | database only (Phase 7: `generate_notifications()`) | own (`read_at`, `completed_at` columns only) | none (would free the dedupe key); cascades with the contact or account |
 
-The `anon` role has no table privileges at all. Email delivery columns can only be written by
+The `anon` role has no privileges at all in `public` (tables, columns, sequences or functions).
+Signed-in users have no `TRUNCATE`, `REFERENCES` or `TRIGGER` on any table (Phase 9: `TRUNCATE`
+ignores RLS), and default privileges keep new tables and functions closed until a migration grants
+them explicitly. Email delivery columns can only be written by
 the server (service role), so a client cannot mark a reminder as emailed.
 
 ## Verified by tests
 
-`supabase/tests/database/rls.test.sql` (32 checks), `contacts.test.sql` (17 checks), `interactions.test.sql` (30 checks), `birthdays.test.sql` (46 checks), `gifts.test.sql` (41 checks) and
+`supabase/tests/database/security.test.sql` (36 checks: invariants over every table, policy and function, plus attack attempts), `rls.test.sql` (32 checks), `contacts.test.sql` (17 checks), `interactions.test.sql` (30 checks), `birthdays.test.sql` (46 checks), `gifts.test.sql` (41 checks) and
 `email.test.sql` (60 checks), `src/services/supabaseStore.integration.test.ts` (21 end-to-end tests through Supabase Auth and the REST API) and `supabase/functions/send-reminders/scheduler.integration.test.ts` cover: signup bootstrap, duplicate
 prevention, server-only email status, birthday and timezone validation, contact normalisation and field limits, read-only ownership columns, last-contact triggers,
 cascades, and two users unable to read, change, delete or attach data to each other's records.

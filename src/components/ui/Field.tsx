@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react';
+import { useId, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 
 export function Label({ children, hint, htmlFor }: { children: ReactNode; hint?: ReactNode; htmlFor?: string }) {
   return (
@@ -68,16 +68,19 @@ export function Toggle({ checked, onChange, label, description, disabled }: {
   description?: ReactNode;
   disabled?: boolean;
 }) {
+  const id = useId();
   return (
     <label className={clsx('flex cursor-pointer items-start justify-between gap-4 py-3', disabled && 'cursor-not-allowed opacity-50')}>
       <span>
-        <span className="block font-medium text-ink-900">{label}</span>
-        {description && <span className="block text-sm text-ink-500">{description}</span>}
+        <span id={`${id}-label`} className="block font-medium text-ink-900">{label}</span>
+        {description && <span id={`${id}-desc`} className="block text-sm text-ink-500">{description}</span>}
       </span>
       <button
         type="button"
         role="switch"
         aria-checked={checked}
+        aria-labelledby={`${id}-label`}
+        aria-describedby={description ? `${id}-desc` : undefined}
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={clsx('relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition', checked ? 'bg-sage-500' : 'bg-cream-300')}

@@ -42,6 +42,8 @@ export function PeoplePage() {
     if (q === filters.q) return;
     const t = setTimeout(() => update('q', q), 200);
     return () => clearTimeout(t);
+    // Debounce runs on keystrokes only; a URL change already resets `q` above.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
 
   function update<K extends keyof ContactFilters>(key: K, value: ContactFilters[K]) {
@@ -123,7 +125,7 @@ export function PeoplePage() {
           </div>
 
           {moreOpen && (
-            <div className="card grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="card grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 lg:grid-cols-3">
               <Select label="Closeness" name="min" value={String(filters.closeness)} onChange={(e) => update('closeness', Number(e.target.value) as ContactFilters['closeness'])}>
                 <option value="0">Any closeness</option>
                 {[5, 4, 3, 2].map((n) => <option key={n} value={n}>{CLOSENESS_LABELS[n]}{n < 5 ? ' or closer' : ''}</option>)}
@@ -190,7 +192,7 @@ export function PeoplePage() {
       )}
 
       {filtered.length ? (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {filtered.map((item) => <ContactCard key={item.contact.id} item={item} />)}
         </div>
       ) : (

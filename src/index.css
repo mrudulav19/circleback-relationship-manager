@@ -54,6 +54,9 @@
   }
   body {
     @apply font-sans text-[15px] leading-relaxed;
+    /* Names, notes and gift ideas are typed by people: a very long word wraps instead of
+       pushing the page sideways on a phone. Only breaks words that would overflow. */
+    overflow-wrap: break-word;
   }
   h1, h2, h3 {
     @apply font-display tracking-tight text-ink-900;

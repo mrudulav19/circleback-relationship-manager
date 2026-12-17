@@ -53,7 +53,7 @@ function useFlash() {
 export function SettingsPage() {
   const { profile, prefs, contacts, updateProfile, updatePreferences, applyCheckinInterval } = useAppData();
   const { session, signOut } = useAuth();
-  const zones = useMemo(timezones, []);
+  const zones = useMemo(() => timezones(), []);
   const { hash } = useLocation();
   const ready = !!profile && !!prefs;
   useEffect(() => {

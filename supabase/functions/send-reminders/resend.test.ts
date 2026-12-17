@@ -59,8 +59,7 @@ describe('Resend mailer', () => {
   it('keeps server errors and non-JSON responses retryable', async () => {
     const { fetch } = fakeFetch([{ status: 502 }]);
     const result = await createResendMailer('re_test', { fetch, baseUrl: 'http://mock/' }).send(email);
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.permanent).toBe(false);
+    expect(result).toMatchObject({ ok: false, permanent: false });
   });
 
   it('classifies statuses', () => {

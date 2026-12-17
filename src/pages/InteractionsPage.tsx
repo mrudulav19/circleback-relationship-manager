@@ -46,12 +46,12 @@ export function InteractionsPage() {
   const [q, setQ] = useState('');
 
   // Person, type and period live in the URL so a profile can link to "?person=<id>".
-  const filters: InteractionFilters = {
+  const filters: InteractionFilters = useMemo(() => ({
     q,
     contactId: params.get('person') ?? '',
     type: (INTERACTION_TYPES as readonly string[]).includes(params.get('type') ?? '') ? (params.get('type') as InteractionType) : '',
     period: (['30', '90', '365'] as const).find((p) => p === params.get('period')) ?? '',
-  };
+  }), [q, params]);
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
@@ -59,10 +59,9 @@ export function InteractionsPage() {
     setParams(next, { replace: true });
   };
 
-  const nameOf = (id: string) => contactById(id)?.full_name ?? '';
   const filtered = useMemo(
-    () => filterInteractions(interactions, filters, today, nameOf),
-    [interactions, filters.q, filters.contactId, filters.type, filters.period, today, contacts],
+    () => filterInteractions(interactions, filters, today, (id) => contactById(id)?.full_name ?? ''),
+    [interactions, filters, today, contactById],
   );
   const groups = useMemo(() => groupByMonth(filtered), [filtered]);
   const summary = useMemo(() => summarizeInteractions(interactions, today), [interactions, today]);

@@ -45,6 +45,9 @@ falling back if Supabase mode is misconfigured.
   `generate_notifications()` for the hourly scheduler); clients cannot insert, rewrite or delete them.
   Realtime pushes changes to the user's own rows so the unread badge stays live.
 - Signup bootstrap (profile + preferences) runs in a `security definer` trigger on `auth.users`.
+- Defence in depth (Phase 9): no `TRUNCATE` for clients, nothing for `anon`, closed default privileges,
+  security headers with a strict Content-Security-Policy. `security.test.sql` checks these rules
+  for every table, policy and function. See [Security](security.md).
 
 ## Auth flows
 

@@ -73,6 +73,14 @@ export function AppLayout() {
     document.title = unreadCount ? `(${unreadCount > 99 ? '99+' : unreadCount}) ${base}` : base;
   }, [unreadCount]);
 
+  // Escape closes the mobile menu, like every other overlay.
+  useEffect(() => {
+    if (!drawer) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setDrawer(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [drawer]);
+
   return (
     <div className="min-h-dvh">
       {/* Desktop sidebar */}
@@ -111,8 +119,10 @@ export function AppLayout() {
       </header>
 
       {drawer && (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          <div className="absolute inset-0 bg-ink-900/25" onClick={() => setDrawer(false)} />
+        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
+          {/* Pointer convenience only; keyboard users close it with Escape or the Close button. */}
+          {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
+          <div className="absolute inset-0 bg-ink-900/25" aria-hidden="true" onClick={() => setDrawer(false)} />
           <div className="absolute inset-y-0 right-0 flex w-72 flex-col gap-6 bg-cream-50 p-5 shadow-lift">
             <div className="flex items-center justify-between">
               <Logo />

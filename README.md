@@ -6,6 +6,8 @@
 
 **Remember people. Celebrate moments. Stay connected.**
 
+[![CI](https://github.com/mrudulav19/circleback-relationship-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/mrudulav19/circleback-relationship-manager/actions/workflows/ci.yml)
+
 CircleBack is a calm, personal space for keeping in touch with the people who matter.
 It nudges you to check in with friends and family, remembers birthdays, saves gift ideas
 for the right moment, and keeps a gentle timeline of your conversations.
@@ -28,7 +30,7 @@ for the right moment, and keeps a gentle timeline of your conversations.
 | 6 | Gift planner on Supabase | ✅ Done |
 | 7 | In-app notifications from the database | ✅ Done |
 | 8 | Scheduled reminders (pg_cron + Edge Function) and Resend email | ✅ Done |
-| 9 | Security tests, RLS tests, bug fixing | ⏳ |
+| 9 | Security review and hardening, security and scenario test suites, e2e tests, CI, bug fixes | ✅ Done |
 | 10 | Deployment (Vercel) and final docs | ⏳ |
 
 > **Two data modes, one UI.** Every read and write goes through a `DataStore` interface.
@@ -118,13 +120,16 @@ Then add `http://localhost:5173/**` under Authentication → URL Configuration �
 | Command | What it does |
 |---|---|
 | `npm run dev` | Start the dev server |
-| `npm test` | Run the unit tests (reminder engine, contacts, interactions, demo store) |
-| `npm run db:start` | Start a local Supabase stack in Docker and apply migrations |
-| `npm run db:test` | Run the pgTAP database tests (RLS, triggers, constraints) |
-| `npm run test:integration` | End-to-end tests of `supabaseStore` against a local stack (see setup doc) |
+| `npm test` | Run the unit tests (reminder engine, the spec's 7 scenarios, demo store, Edge Function) |
+| `npm run lint` | Lint with oxlint (bugs, React hooks, accessibility, unsafe patterns) |
 | `npm run typecheck` | Type-check the project |
+| `npm run db:start` | Start a local Supabase stack in Docker and apply migrations |
+| `npm run db:test` | Run the pgTAP database tests (RLS, security invariants, triggers, reminders) |
+| `npm run db:lint` | Check every SQL function with `plpgsql_check` |
+| `npm run test:integration` | Tests of `supabaseStore` and the scheduler against a local stack (see [Testing](docs/testing.md)) |
+| `npm run test:e2e` | Playwright tests of the production build, desktop and phone |
 | `npm run build` | Type-check and build to `dist/` |
-| `npm run preview` | Serve the production build |
+| `npm run preview` | Serve the production build with the production security headers |
 
 ## Project structure
 
@@ -143,17 +148,21 @@ circleback-relationship-manager/
 │   ├── services/            DataStore interface, supabaseStore, localStore (demo) + seed
 │   ├── lib/                 Supabase client, env config, helpers
 │   ├── types/               domain types (mirror the database schema)
-│   └── utils/               dates, check-ins, interactions, contacts, birthdays, gifts, reminder engine (+ tests)
+│   ├── utils/               dates, check-ins, interactions, contacts, birthdays, gifts, reminder engine (+ tests)
+│   └── scenarios.test.ts    the spec's 7 test scenarios, end to end through the data layer
+├── e2e/                     Playwright end-to-end tests (desktop + phone)
+├── .github/workflows/       CI: lint, types, unit, pgTAP, integration and e2e tests
 ├── supabase/
 │   ├── config.jsonc         local stack + auth settings
 │   ├── migrations/          SQL schema, triggers, RLS policies
 │   ├── templates/           branded auth emails (confirm, reset, magic link…)
-│   ├── tests/database/      pgTAP tests
+│   ├── tests/database/      pgTAP tests (incl. security invariants)
 │   └── functions/           Edge Functions: send-reminders (hourly reminders + email)
 ├── screenshots/
-├── docs/                    architecture, reminder logic, database schema
+├── docs/                    architecture, reminder logic, database schema, testing, security
 ├── .env.example
-├── vercel.json              SPA rewrites
+├── SECURITY.md              how to report a vulnerability
+├── vercel.json              SPA rewrites + security headers
 └── vite.config.ts
 ```
 
@@ -169,12 +178,15 @@ circleback-relationship-manager/
 - [Gift planner](docs/gift-planner.md)
 - [In-app notifications](docs/notifications.md)
 - [Scheduled reminders and email](docs/email-reminders.md)
+- [Testing](docs/testing.md)
+- [Security](docs/security.md) and [security policy](SECURITY.md)
 - [Git workflow](docs/git-workflow.md)
 
 ## Test scenarios
 
-`src/utils/reminders.test.ts` covers the reminder rules; `src/utils/contacts.test.ts` covers contact validation, search, filters and sorting; `supabase/tests/database/rls.test.sql` and
-`src/services/supabaseStore.integration.test.ts` cover the database and security rules:
+CI runs lint, type checks, 162 unit tests, 307 pgTAP database checks, 33 integration tests against a real local Supabase stack and 12 Playwright end-to-end tests on every pull request. [Testing](docs/testing.md) explains each layer and how to run it.
+
+`src/scenarios.test.ts` runs the spec's seven scenarios end to end through the app's data layer; `supabase/tests/database/security.test.sql` checks security rules across every table, policy and function and tries the attacks; `e2e/app.spec.ts` drives the real UI:
 
 | # | Scenario | Covered by |
 |---|---|---|
@@ -184,7 +196,7 @@ circleback-relationship-manager/
 | 4 | Birthday today → birthday notification | unit test + database test + integration test |
 | 5 | Logging a call updates last contact and next check-in | unit test + demo store test + database trigger test + integration test |
 | 6 | Email off → in-app continues, email stops | database tests (`notifications.test.sql`, `email.test.sql`) + both integration tests + demo store test: the in-app reminder is created with `email_status = skipped` and never emailed; turning email off also skips emails already queued |
-| 7 | Two users cannot see each other's data | RLS: pgTAP tests + integration test (read, update, delete, insert, cross-linking) |
+| 7 | Two users cannot see each other's data | RLS: pgTAP tests + security suite (attack attempts) + integration test (read, update, delete, insert, cross-linking) + e2e |
 
 Relationship tracking: `supabase/tests/database/interactions.test.sql` checks the last-contact triggers for log, edit, move and delete, the generated next check-in, date validation, read-only columns and interval defaults; `src/services/localStore.test.ts` checks the demo store follows the same rules.
 
@@ -210,7 +222,7 @@ Also tested: leap-day birthdays, year rollover, timezone-aware "today", dedupe k
 ## Deployment
 
 The app is a static Vite build. On Vercel: import the repository, framework preset **Vite**,
-build command `npm run build`, output `dist`. `vercel.json` rewrites all routes to `index.html`.
+build command `npm run build`, output `dist`. `vercel.json` rewrites all routes to `index.html` and adds the security headers (Content-Security-Policy and others, see [Security](docs/security.md)).
 Add `VITE_DATA_MODE`, `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in Vercel → Project → Settings → Environment Variables,
 and add the Vercel URL to Supabase's Site URL and Redirect URLs.
 
@@ -219,9 +231,11 @@ and add the Vercel URL to Supabase's Site URL and Redirect URLs.
 - `.env`, keys and tokens are git-ignored; only `.env.example` with placeholders is committed.
 - Only the Supabase **publishable** (anon) key reaches the browser; the app refuses to start with a secret/service-role key. Secret keys and the Resend key stay in Edge Function secrets.
 - The scheduled function only runs with a shared `CRON_SECRET`, kept in Edge Function secrets and Supabase Vault (never in git). Email queue functions are service-role only; users cannot mark a reminder as emailed.
-- Row Level Security on every table limits each user to their own rows; anonymous visitors have no table access.
+- Row Level Security on every table limits each user to their own rows; anonymous visitors have no table, column or function access. Clients hold only the column grants they need (no `TRUNCATE`, no writes to ownership, audit or email-delivery columns), and new tables and functions grant nothing by default. `security.test.sql` checks all of this for every object.
+- Content-Security-Policy and other security headers on every response; no inline scripts, no framing.
 - Foreign keys include `user_id`, so nobody can attach an interaction, gift or notification to another user's contact.
 - Never commit real contact data. The seed data is fictional.
+- Phase 9 review findings and the hosted-project checklist: [docs/security.md](docs/security.md). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
 

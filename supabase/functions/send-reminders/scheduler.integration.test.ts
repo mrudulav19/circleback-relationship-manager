@@ -86,7 +86,7 @@ describe.skipIf(!url || !secretKey)('send-reminders (integration)', () => {
   async function addOverdue(client: SupabaseClient, fullName: string) {
     const last = new Date(Date.now() - 40 * 86_400_000).toISOString().slice(0, 10);
     const { error } = await client.from('contacts').insert({
-      full_name: fullName, relationship_type: 'friend', closeness_level: 3, last_contacted_at: last, checkin_interval_days: 30,
+      full_name: fullName, phone: '+919876543210', relationship_type: 'friend', closeness_level: 3, last_contacted_at: last, checkin_interval_days: 30,
     });
     if (error) throw error;
   }
@@ -115,7 +115,7 @@ describe.skipIf(!url || !secretKey)('send-reminders (integration)', () => {
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
     const [, m, d] = today.split('-').map(Number);
     const { error } = await alice.client.from('contacts').insert({
-      full_name: 'Fay Family', relationship_type: 'family', closeness_level: 5, checkin_interval_days: 30,
+      full_name: 'Fay Family', phone: '+919876543210', relationship_type: 'family', closeness_level: 5, checkin_interval_days: 30,
       last_contacted_at: today, birthday_month: m, birthday_day: d,
     });
     if (error) throw error;

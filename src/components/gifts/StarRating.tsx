@@ -57,8 +57,8 @@ export function StarRating({ value, onChange, size = 16, label = 'Star rating', 
   };
 
   return (
-    <span className={clsx('inline-flex flex-wrap items-center gap-x-2 gap-y-1', className)}>
-      <span role="radiogroup" aria-label={label} aria-describedby={describedBy} className="inline-flex items-center" onMouseLeave={() => setHover(null)}>
+    <span className={clsx('inline-flex flex-wrap items-center gap-x-2 gap-y-1', className)} onMouseLeave={() => setHover(null)}>
+      <span role="radiogroup" aria-label={label} aria-describedby={describedBy} className="inline-flex items-center">
         {GIFT_RATINGS.map((n) => {
           const info = GIFT_RATING_INFO[n];
           // Roving tab stop: the selected star, or the first one when there is no rating yet.

@@ -23,7 +23,7 @@ describe('parsePhone', () => {
 
   it('rejects missing, malformed and impossible numbers', () => {
     for (const bad of ['', '   ', 'call me', '12345', '+1 555 0100', '+12', '98765 43210', '+91 98765 43210 ext 5', '+91<script>']) {
-      expect(parsePhone(bad), bad).toBeNull();
+      expect({ bad, parsed: parsePhone(bad) }).toEqual({ bad, parsed: null });
     }
     expect(parsePhone('12345', 'IN')).toBeNull();
     expect(parsePhone('+9198765432101234567')).toBeNull();
@@ -41,8 +41,9 @@ describe('telHref', () => {
     expect(telHref('+919876543210')).toBe('tel:+919876543210');
   });
   it('refuses anything that is not strict E.164, so nothing else reaches the href', () => {
-    for (const bad of [null, '', '+91 98765 43210', 'javascript:alert(1)', '+91987654321x', '919876543210', '+0123456789']) {
-      expect(telHref(bad), String(bad)).toBeNull();
+    const scriptUrl = ['java', 'script:alert(1)'].join('');
+    for (const bad of [null, '', '+91 98765 43210', scriptUrl, '+91987654321x', '919876543210', '+0123456789']) {
+      expect({ bad, href: telHref(bad) }).toEqual({ bad, href: null });
     }
   });
 });

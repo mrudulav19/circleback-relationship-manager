@@ -1,7 +1,7 @@
-import { ArrowLeft, CakeSlice, Gift, Mail, MessageSquarePlus, Pencil, Phone, Trash2 } from 'lucide-react';
+import { ArrowLeft, CakeSlice, Gift, Mail, MessageSquarePlus, Pencil, Sparkles, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import type { GiftIdea, InteractionType } from '@/types';
+import type { GiftIdea, GiftRating, InteractionType } from '@/types';
 import { INTERACTION_TYPES } from '@/types';
 import { useAppData } from '@/hooks/useAppData';
 import { Avatar } from '@/components/ui/Avatar';
@@ -10,6 +10,7 @@ import { Button, ButtonLink } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { DeleteContactModal } from '@/components/contacts/DeleteContactModal';
+import { PhoneCard } from '@/components/contacts/PhoneCard';
 import { ClosenessHearts } from '@/components/contacts/ClosenessPicker';
 import { INTERACTION_ICONS, LogInteractionModal } from '@/components/interactions/LogInteractionModal';
 import { EditableTimeline } from '@/components/interactions/EditableTimeline';
@@ -18,7 +19,7 @@ import { GiftFormModal } from '@/components/gifts/GiftFormModal';
 import { GiftItem } from '@/components/gifts/GiftItem';
 import { DeleteGiftModal } from '@/components/gifts/DeleteGiftModal';
 import { GiftPrepBadge, giftPrepSummary } from '@/components/gifts/GiftPrepList';
-import { giftHistory, giftPreparation, isOpenGift } from '@/utils/gifts';
+import { GIFT_PREP_DAYS, giftHistory, giftPreparation, isOpenGift, recommendationTiers, sortGifts } from '@/utils/gifts';
 import { getCheckInInfo } from '@/utils/checkins';
 import { birthdayPlan, getUpcomingBirthday } from '@/utils/birthdays';
 import { formatDate, formatMonthDay, relativeDays } from '@/utils/dates';
@@ -47,9 +48,20 @@ export function ContactProfilePage() {
   const bday = getUpcomingBirthday(c, today);
   const history = interactions.filter((i) => i.contact_id === c.id);
   const theirGifts = gifts.filter((g) => g.contact_id === c.id).sort((a, b) => b.created_at.localeCompare(a.created_at));
-  const activeGifts = theirGifts.filter((g) => g.status !== 'given');
+  const activeGifts = sortGifts(theirGifts.filter((g) => g.status !== 'given'), 'rating');
   const givenGifts = giftHistory(theirGifts);
   const prep = giftPreparation(c, gifts, prefs?.birthday_schedules[c.relationship_type] ?? [], today);
+  // Birthday approaching: the open ideas for it, best first, grouped by star rating.
+  const tiers = prep && prep.birthday.daysUntil <= GIFT_PREP_DAYS ? recommendationTiers(prep.ideas) : [];
+  const recommended = new Set(tiers.flatMap((t) => t.gifts.map((g) => g.id)));
+  const otherActive = activeGifts.filter((g) => !recommended.has(g.id));
+  const rateGift = async (giftId: string, rating: GiftRating) => {
+    await data.updateGift(giftId, { priority_rating: rating });
+  };
+  const giftCard = (g: GiftIdea) => (
+    <GiftItem key={g.id} gift={g} birthdayOf={c} onAdvance={(s) => advanceGift(g.id, s)} onRate={(r) => rateGift(g.id, r)}
+      onEdit={() => setGiftModal({ open: true, gift: g })} onDelete={() => setGiftToDelete(g)} />
+  );
   const advanceGift = async (giftId: string, status: GiftIdea['status']) => {
     setGiftError(null);
     try {
@@ -86,6 +98,7 @@ export function ContactProfilePage() {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="space-y-6">
+          <PhoneCard contact={c} onLogCall={() => openLog('call')} />
           <Card>
             <CardHeader title="Staying in touch" />
             <dl className="space-y-3 text-sm">
@@ -123,7 +136,6 @@ export function ContactProfilePage() {
                 return <p className="pl-6 text-xs text-ink-400">{plan.purpose}{plan.next ? ` · next reminder ${formatDate(plan.next.on)}` : ''}</p>;
               })()}
               <div className="flex items-center gap-2.5"><Mail size={16} className="text-lavender-500" />{c.email ? <a className="hover:underline" href={`mailto:${c.email}`}>{c.email}</a> : <span className="text-ink-400">No email</span>}</div>
-              <div className="flex items-center gap-2.5"><Phone size={16} className="text-sage-500" />{c.phone ? <a className="hover:underline" href={`tel:${c.phone}`}>{c.phone}</a> : <span className="text-ink-400">No phone</span>}</div>
             </dl>
             {c.interests.length > 0 && (
               <div className="mt-5">
@@ -159,13 +171,29 @@ export function ContactProfilePage() {
               </div>
             )}
             {giftError && <p className="mb-3 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">{giftError}</p>}
-            {activeGifts.length ? (
-              <div className="grid gap-3 sm:grid-cols-2">
-                {activeGifts.map((g) => (
-                  <GiftItem key={g.id} gift={g} birthdayOf={c} onAdvance={(s) => advanceGift(g.id, s)} onEdit={() => setGiftModal({ open: true, gift: g })} onDelete={() => setGiftToDelete(g)} />
-                ))}
+            {tiers.length > 0 && (
+              <section className="mb-5" aria-labelledby="gift-recs" data-testid="gift-recommendations">
+                <h3 id="gift-recs" className="mb-3 flex items-center gap-1.5 font-sans text-sm font-semibold text-ink-700">
+                  <Sparkles size={14} className="text-peach-500" /> Gift ideas for their birthday, best first
+                </h3>
+                <div className="space-y-4">
+                  {tiers.map((t) => (
+                    <div key={t.key} data-tier={t.key}>
+                      <p className="mb-2 text-xs font-medium tracking-wide text-ink-400 uppercase">
+                        {t.title} <span className="font-normal normal-case">· {t.hint}</span>
+                      </p>
+                      <div className="grid gap-3 sm:grid-cols-2">{t.gifts.map(giftCard)}</div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+            {otherActive.length ? (
+              <div>
+                {tiers.length > 0 && <p className="mb-2 text-xs font-medium tracking-wide text-ink-400 uppercase">Other saved gifts</p>}
+                <div className="grid gap-3 sm:grid-cols-2">{otherActive.map(giftCard)}</div>
               </div>
-            ) : (
+            ) : tiers.length > 0 ? null : (
               <p className="text-sm text-ink-400">Notice something they'd love? Save it here for their next birthday.</p>
             )}
             {givenGifts.length > 0 && (

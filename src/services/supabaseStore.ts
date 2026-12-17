@@ -107,7 +107,7 @@ const EVENT_MAP: Partial<Record<AuthChangeEvent, AuthEvent>> = {
 
 const PREF_COLUMNS = [
   'in_app_enabled', 'email_enabled', 'notify_checkins', 'notify_birthdays', 'notify_gifts',
-  'due_soon_window_days', 'checkin_defaults', 'birthday_schedules',
+  'due_soon_window_days', 'checkin_defaults', 'birthday_schedules', 'email_hour',
 ] as const;
 
 export function createSupabaseStore(url: string, key: string, client?: SupabaseClient): DataStore {

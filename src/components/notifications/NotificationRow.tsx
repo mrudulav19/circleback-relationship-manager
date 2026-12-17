@@ -18,6 +18,14 @@ interface Props {
   onNavigate?(): void;
 }
 
+/** Hover text for the email status: when it was sent, or why it was not. */
+function emailTitle(n: AppNotification): string | undefined {
+  if (n.email_status === 'sent' && n.email_sent_at) return `Sent ${new Date(n.email_sent_at).toLocaleString()}`;
+  if (n.email_status === 'skipped' && !n.email_error) return 'Email reminders were off when this was created.';
+  if (n.email_status === 'pending') return n.email_error ? `Will retry: ${n.email_error}` : 'Goes out with your next daily email.';
+  return n.email_error ?? undefined;
+}
+
 /** One reminder. Opening it marks it read and goes to the person. */
 export function NotificationRow({ n, today, onRead, onComplete, compact, onNavigate }: Props) {
   const navigate = useNavigate();
@@ -49,7 +57,7 @@ export function NotificationRow({ n, today, onRead, onComplete, compact, onNavig
           {!compact && <Badge>{NOTIFICATION_LABELS[n.type]}</Badge>}
           <span>{shortWhen(n.due_on, today)}</span>
           {!compact && (
-            <span className="inline-flex items-center gap-1">
+            <span className={clsx('inline-flex items-center gap-1', n.email_status === 'failed' && 'text-rose-700')} title={emailTitle(n)}>
               <Mail size={12} /> {EMAIL_LABELS[n.email_status]}
             </span>
           )}

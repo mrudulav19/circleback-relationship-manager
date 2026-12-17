@@ -35,7 +35,7 @@ const input = (over: Partial<GiftInput> = {}): GiftInput => ({
 
 const prefs: ReminderPreferences = {
   user_id: 'u1', in_app_enabled: true, email_enabled: true, notify_checkins: true, notify_birthdays: true, notify_gifts: true,
-  due_soon_window_days: 3, checkin_defaults: DEFAULT_CHECKIN_INTERVALS, birthday_schedules: DEFAULT_BIRTHDAY_SCHEDULES, updated_at: '',
+  due_soon_window_days: 3, email_hour: 8, checkin_defaults: DEFAULT_CHECKIN_INTERVALS, birthday_schedules: DEFAULT_BIRTHDAY_SCHEDULES, updated_at: '',
 };
 
 const bdayIn = (days: number) => {

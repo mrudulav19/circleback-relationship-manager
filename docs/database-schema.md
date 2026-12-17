@@ -25,11 +25,11 @@ auth.users ─1:1─ profiles               (created by trigger on signup)
 | Table | Columns |
 |---|---|
 | `profiles` | `id` PK = `auth.users.id`, `email`, `display_name`, `timezone` (IANA, validated), `created_at`, `updated_at` |
-| `reminder_preferences` | `user_id` PK, `in_app_enabled`, `email_enabled`, `notify_checkins`, `notify_birthdays`, `notify_gifts`, `due_soon_window_days`, `checkin_defaults jsonb`, `birthday_schedules jsonb`, timestamps |
+| `reminder_preferences` | `user_id` PK, `in_app_enabled`, `email_enabled`, `notify_checkins`, `notify_birthdays`, `notify_gifts`, `due_soon_window_days`, `checkin_defaults jsonb`, `birthday_schedules jsonb`, `email_hour` (0–23, local; default 8), `email_last_sent_on date` (server-only), timestamps |
 | `contacts` | `id`, `user_id`, `full_name`, `relationship_type` enum, `closeness_level` 1–5, `email`, `phone`, `birthday_month`, `birthday_day`, `birth_year` (optional), `last_contacted_at date` (derived), `last_contacted_manual date` (typed on the form, server-maintained), `checkin_interval_days`, `next_checkin_on date` (generated: `last_contacted_at + checkin_interval_days`), `interests text[]`, `notes`, timestamps |
 | `interactions` | `id`, `user_id`, `contact_id`, `type` enum, `occurred_on date` (1900 to today), `notes` (trimmed, ≤ 5,000), `created_at`, `updated_at` |
 | `gift_ideas` | `id`, `user_id`, `contact_id`, `name` (trimmed, 1–160), `description`, `estimated_price numeric(10,2)` (0–1,000,000), `status` enum, `notes`, `occasion_date`, `purchased_on date`, `given_on date` (both set from the status), timestamps (`created_at` = date added) |
-| `notifications` | `id`, `user_id`, `contact_id`, `type` enum, `title`, `body`, `due_on date`, `dedupe_key`, `read_at`, `completed_at`, `email_status` enum, `email_sent_at`, `email_error`, `in_app` (Phase 7), `created_at` |
+| `notifications` | `id`, `user_id`, `contact_id`, `type` enum, `title`, `body`, `due_on date`, `dedupe_key`, `read_at`, `completed_at`, `email_status` enum, `email_sent_at`, `email_error`, `in_app` (Phase 7), `email_attempts`, `email_claimed_at`, `email_message_id` (Phase 8, server-only), `created_at` |
 
 Enums: `relationship_type` (family, close_friend, friend, colleague, acquaintance),
 `interaction_type` (call, message, video_call, meeting, other), `gift_status` (idea, planned,
@@ -57,7 +57,7 @@ birthday_today), `email_status` (not_requested, pending, sent, failed, skipped).
 `contacts (user_id, relationship_type)`, `contacts (user_id, last_contacted_at)`, `contacts (user_id, next_checkin_on)`, GIN `contacts (interests)`,
 `interactions (user_id, occurred_on desc)`, `interactions (contact_id, occurred_on desc)`,
 `gift_ideas (user_id, status)`, `gift_ideas (contact_id)`, partial `gift_ideas (user_id, given_on desc) where status = 'given'`, `notifications (user_id, created_at desc)`,
-partial `notifications (user_id, due_on desc, created_at desc) where in_app` (notification centre), partial `notifications (user_id) where read_at is null and completed_at is null and in_app` (unread badge), partial `notifications (created_at) where email_status = 'pending'` (Phase 8 email worker).
+partial `notifications (user_id, due_on desc, created_at desc) where in_app` (notification centre), partial `notifications (user_id) where read_at is null and completed_at is null and in_app` (unread badge), partial `notifications (created_at) where email_status = 'pending'` (email queue).
 
 ## Triggers
 
@@ -100,6 +100,20 @@ See [gift-planner.md](gift-planner.md).
 `notifications` is in the `supabase_realtime` publication for the live unread badge.
 See [notifications.md](notifications.md).
 
+## Scheduler and email functions (Phase 8)
+
+| Function | Callable by | Purpose |
+|---|---|---|
+| `expire_pending_emails(p_now, p_max_age_days)` | service role | Marks queued emails skipped (with the reason) when email or the type was turned off, the reminder is done, there is no address, or it is older than 2 days |
+| `email_digests(p_now, p_max_users, p_claim, p_max_attempts)` | service role | Users whose daily email is due (local hour ≥ `email_hour`, none sent on their local today) with their pending reminders; with `p_claim` it locks (`skip locked`) and claims them |
+| `record_email_result(p_user, p_ids, p_outcome, …)` | service role | `sent` / `failed` (retry next run, `failed` after 3) / `rejected` / `skipped`; only touches that user's claimed rows |
+| `configure_reminder_scheduler(p_project_url, p_cron_secret)` | postgres | Stores the function URL and cron secret in Supabase Vault |
+| `invoke_send_reminders(p_body)` | postgres (pg_cron) | `net.http_post` to the `send-reminders` function with the secret |
+
+pg_cron jobs: `circleback-send-reminders` (`5 * * * *`) and `circleback-cron-cleanup` (daily, deletes job
+history older than 7 days). Extensions: `pg_cron`, `pg_net` (schema `extensions`), Supabase Vault.
+See [email-reminders.md](email-reminders.md).
+
 ## Row Level Security
 
 RLS is enabled on every table. All policies are `to authenticated` and compare against
@@ -108,7 +122,7 @@ RLS is enabled on every table. All policies are `to authenticated` and compare a
 | Table | select | insert | update | delete |
 |---|---|---|---|---|
 | `profiles` | own | trigger only | own (`display_name`, `timezone` columns only) | via auth user |
-| `reminder_preferences` | own | trigger only | own (preference columns only) | via auth user |
+| `reminder_preferences` | own | trigger only | own (preference columns only, incl. `email_hour`; not `email_last_sent_on`) | via auth user |
 | `contacts` | own | own | own (contact fields only: not `id`, `user_id`, `created_at`, `updated_at`, `last_contacted_manual`, `next_checkin_on`) | own |
 | `interactions` | own | own | own (`contact_id`, `type`, `occurred_on`, `notes` only) | own |
 | `gift_ideas` | own | own (gift fields only: not `id`, `created_at`, `updated_at`) | own (gift fields only, not `user_id`) | own |
@@ -120,6 +134,6 @@ the server (service role), so a client cannot mark a reminder as emailed.
 ## Verified by tests
 
 `supabase/tests/database/rls.test.sql` (32 checks), `contacts.test.sql` (17 checks), `interactions.test.sql` (30 checks), `birthdays.test.sql` (46 checks), `gifts.test.sql` (41 checks) and
-`src/services/supabaseStore.integration.test.ts` (21 end-to-end tests through Supabase Auth and the REST API) cover: signup bootstrap, duplicate
+`email.test.sql` (60 checks), `src/services/supabaseStore.integration.test.ts` (21 end-to-end tests through Supabase Auth and the REST API) and `supabase/functions/send-reminders/scheduler.integration.test.ts` cover: signup bootstrap, duplicate
 prevention, server-only email status, birthday and timezone validation, contact normalisation and field limits, read-only ownership columns, last-contact triggers,
 cascades, and two users unable to read, change, delete or attach data to each other's records.

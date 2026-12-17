@@ -41,6 +41,7 @@ const prefs: ReminderPreferences = {
   notify_birthdays: true,
   notify_gifts: true,
   due_soon_window_days: 3,
+  email_hour: 8,
   checkin_defaults: { family: 30, close_friend: 14, friend: 30, colleague: 60, acquaintance: 90 },
   birthday_schedules: DEFAULT_BIRTHDAY_SCHEDULES,
   updated_at: '2026-01-01T00:00:00Z',

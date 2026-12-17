@@ -1,15 +1,15 @@
 # In-app notifications
 
 Phase 7. Reminders are created by the database, shown in a notification centre and behind a bell
-with an unread badge, and can be marked read or done. Email delivery (Resend) and the schedule that
-runs while nobody has the app open come in Phase 8; the columns for it are already in place.
+with an unread badge, and can be marked read or done. Email delivery (Resend) and the hourly schedule
+that runs while nobody has the app open are Phase 8: see [email-reminders.md](email-reminders.md).
 
 ## Where reminders come from
 
 | Mode | Who generates | When |
 |---|---|---|
 | Supabase | `refresh_my_notifications()` (Postgres, `SECURITY DEFINER`) for the signed-in user | On sign-in, after any change to people, gifts or preferences (debounced), when the local date rolls over, and when the tab becomes visible again |
-| Supabase, Phase 8 | `generate_notifications()` for every user, called by the scheduled Edge Function with the service role | Hourly, so reminders arrive with the browser closed |
+| Supabase, scheduled | `generate_notifications()` for every user, called by the `send-reminders` Edge Function (pg_cron, service role) | Hourly at minute 5, so reminders arrive with the browser closed |
 | Demo | `localStore.refreshNotifications()` with the same rules in TypeScript (`src/utils/reminders.ts`) | Same triggers as above |
 
 `notification_candidates(p_user, p_on)` decides what is due. It reuses `birthday_reminders_due()`
@@ -42,9 +42,9 @@ The text is frozen when the reminder is created, so it reads as it did that day.
 - **Preferences.**
   - `notify_checkins`, `notify_birthdays` (upcoming + today), `notify_gifts` turn each type on or off.
   - `in_app_enabled = false`: new reminders are not listed in the app (`in_app = false`), but are still
-    created when email is on, so Phase 8 can email them.
+    created when email is on, so they can still be emailed.
   - `email_enabled = false`: reminders are created for the app with `email_status = 'skipped'` (spec scenario 6).
-    With email on they are `pending` until the Phase 8 worker sends them (`sent` / `failed`).
+    With email on they are `pending` until the daily email sends them (`sent` / `failed`, or `skipped` with a reason).
   - Both off: nothing is created.
 - **Completing.** The user marks a reminder done (and can reopen it). Done also marks it read. The database
   completes reminders on its own when:

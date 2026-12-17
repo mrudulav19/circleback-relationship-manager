@@ -1,5 +1,5 @@
 import type { Contact, GiftIdea, ISODate, NotificationType, ReminderPreferences } from '@/types';
-import { getUpcomingBirthday } from './birthdays';
+import { dueBirthdayRule, getUpcomingBirthday } from './birthdays';
 import { getCheckInInfo } from './checkins';
 import { formatDate } from './dates';
 
@@ -49,12 +49,12 @@ export function generateReminders(
 
     const bday = getUpcomingBirthday(c, today);
     if (!bday) continue;
-    const rules = prefs.birthday_schedules[c.relationship_type] ?? [];
-    for (const rule of rules.filter((r) => r.days_before === bday.daysUntil)) {
-      if (rule.kind === 'gift_preparation' && !prefs.notify_gifts) continue;
-      if (rule.kind !== 'gift_preparation' && !prefs.notify_birthdays) continue;
+    const rule = dueBirthdayRule(bday.daysUntil, prefs.birthday_schedules[c.relationship_type] ?? []);
+    if (rule) {
+      if (rule.kind === 'gift_preparation' ? !prefs.notify_gifts : !prefs.notify_birthdays) continue;
       const pending = gifts.filter((g) => g.contact_id === c.id && (g.status === 'idea' || g.status === 'planned'));
       const turning = bday.turning ? ` (turning ${bday.turning})` : '';
+      const when = bday.daysUntil === 0 ? 'today' : bday.daysUntil === 1 ? 'tomorrow' : `in ${bday.daysUntil} days`;
       let title = '';
       let body = '';
       if (rule.kind === 'birthday_today') {
@@ -63,10 +63,10 @@ export function generateReminders(
       } else if (rule.kind === 'gift_preparation') {
         title = `Get ${first}'s gift ready`;
         body = pending.length
-          ? `Birthday ${bday.daysUntil === 1 ? 'tomorrow' : `in ${bday.daysUntil} days`}. You have ${pending.length} gift idea${pending.length > 1 ? 's' : ''} not yet purchased.`
-          : `Birthday ${bday.daysUntil === 1 ? 'tomorrow' : `in ${bday.daysUntil} days`}. No gift saved yet – a card or a call counts too.`;
+          ? `Birthday ${when}. You have ${pending.length} gift idea${pending.length > 1 ? 's' : ''} not yet purchased.`
+          : `Birthday ${when}. No gift saved yet – a card or a call counts too.`;
       } else {
-        title = `${first}'s birthday is in ${bday.daysUntil} day${bday.daysUntil > 1 ? 's' : ''}`;
+        title = `${first}'s birthday is ${when}`;
         body = `${formatDate(bday.date)}${turning}. A good moment to plan a gift or a call.`;
       }
       out.push({

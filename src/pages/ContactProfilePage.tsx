@@ -17,7 +17,7 @@ import { CheckInProgress } from '@/components/interactions/CheckInProgress';
 import { GiftFormModal } from '@/components/gifts/GiftFormModal';
 import { GiftItem } from '@/components/gifts/GiftItem';
 import { getCheckInInfo } from '@/utils/checkins';
-import { birthdayPurpose, getUpcomingBirthday } from '@/utils/birthdays';
+import { birthdayPlan, getUpcomingBirthday } from '@/utils/birthdays';
 import { formatDate, formatMonthDay, relativeDays } from '@/utils/dates';
 import { CLOSENESS_LABELS, INTERACTION_LABELS } from '@/utils/labels';
 import { NotFoundPage } from './NotFoundPage';
@@ -102,7 +102,10 @@ export function ContactProfilePage() {
               <div className="flex items-center gap-2.5"><CakeSlice size={16} className="text-peach-500" />
                 {bday ? <span>{formatMonthDay(c.birthday_month!, c.birthday_day!)}{c.birth_year ? `, ${c.birth_year}` : ''} <span className="text-ink-400">· {bday.daysUntil === 0 ? 'today!' : relativeDays(bday.daysUntil)}{bday.turning ? ` · turning ${bday.turning}` : ''}</span></span> : <span className="text-ink-400">No birthday saved</span>}
               </div>
-              {bday && prefs && <p className="pl-6 text-xs text-ink-400">{birthdayPurpose(bday.daysUntil, prefs.birthday_schedules[c.relationship_type])}</p>}
+              {bday && prefs && (() => {
+                const plan = birthdayPlan(bday.date, bday.daysUntil, prefs.birthday_schedules[c.relationship_type] ?? []);
+                return <p className="pl-6 text-xs text-ink-400">{plan.purpose}{plan.next ? ` · next reminder ${formatDate(plan.next.on)}` : ''}</p>;
+              })()}
               <div className="flex items-center gap-2.5"><Mail size={16} className="text-lavender-500" />{c.email ? <a className="hover:underline" href={`mailto:${c.email}`}>{c.email}</a> : <span className="text-ink-400">No email</span>}</div>
               <div className="flex items-center gap-2.5"><Phone size={16} className="text-sage-500" />{c.phone ? <a className="hover:underline" href={`tel:${c.phone}`}>{c.phone}</a> : <span className="text-ink-400">No phone</span>}</div>
             </dl>

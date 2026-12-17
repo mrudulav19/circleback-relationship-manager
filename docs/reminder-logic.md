@@ -46,15 +46,20 @@ Default schedules (days before → reminder type):
 | Colleague | – | – | Birthday today |
 | Acquaintance | – | – | Birthday today |
 
-Schedules are editable in Settings per relationship type.
+Schedules are editable in Settings per relationship type and stored in `reminder_preferences.birthday_schedules`
+(0–60 days before, one rule per day, up to 6 per type, "Birthday today" exactly on the day).
+
+**Catch-up:** on any day, the closest rule whose day has arrived fires (smallest `days_before` ≥ days remaining).
+A missed 7-day reminder therefore appears on day 5 instead of being lost, and only one birthday reminder per person
+fires per day. Postgres runs the same rule in `birthday_reminders_due()`. Details: [birthday-reminders.md](birthday-reminders.md).
 
 ## Reminder types
 
 | Type | When |
 |---|---|
 | `checkin_overdue` | Contact's status is Overdue |
-| `upcoming_birthday` | A schedule rule of that type matches days remaining |
-| `gift_preparation` | A schedule rule of that type matches; body mentions unpurchased gift ideas |
+| `upcoming_birthday` | The due schedule rule (see catch-up) is of that type |
+| `gift_preparation` | The due schedule rule is of that type; body mentions unpurchased gift ideas |
 | `birthday_today` | Birthday is today |
 
 Preferences: `notify_checkins`, `notify_birthdays` (upcoming + today), `notify_gifts`.

@@ -40,6 +40,7 @@ birthday_today), `email_status` (not_requested, pending, sent, failed, skipped).
 - `closeness_level` 1–5, `checkin_interval_days` 1–730, `due_soon_window_days` 0–30, `estimated_price ≥ 0`, length limits on text.
 - Contacts (Phase 3): name 1–120 characters, email ≤ 254 and email-shaped, phone uses only digits, spaces and `+ ( ) - . /` with at least 3 digits (≤ 40 characters), at most 20 interests of 1–40 characters each (`valid_interests()`), notes ≤ 5,000. The phone rule is `NOT VALID`, so it applies to new and edited rows without rejecting numbers saved earlier.
 - Interactions (Phase 4): `occurred_on` from 1900-01-01 to UTC today + 1 day (no future dates; the extra day covers timezones already on tomorrow). `reminder_preferences.checkin_defaults` must hold all five relationship types as whole numbers 1–730 (`NOT VALID`: checked for new and edited rows).
+- Birthday schedules (Phase 5): `reminder_preferences.birthday_schedules` must hold all five relationship types, each with at most 6 rules of 0–60 whole days before, one rule per day, and `birthday_today` exactly on the day (`valid_birthday_schedules()`, validated for every row).
 - `profiles.timezone` must be a timezone Postgres knows (`pg_timezone_names`).
 - `notifications (user_id, dedupe_key)` is unique: the database itself prevents duplicate reminders.
 - **Ownership-safe foreign keys**: `interactions`, `gift_ideas` and `notifications` reference
@@ -71,6 +72,12 @@ Function `ensure_my_profile()` (callable by signed-in users, `security definer`)
 caller's missing profile/preferences. The app calls it if a profile is missing, and the migration
 backfills users who signed up before the schema existed.
 
+## Birthday functions (Phase 5)
+
+`birthday_on()`, `next_birthday()`, `local_date()`, `upcoming_birthdays()` and `birthday_reminders_due()`.
+The last two are `SECURITY INVOKER`, so RLS limits a signed-in user to their own rows; `anon` cannot execute any of them.
+See [birthday-reminders.md](birthday-reminders.md).
+
 ## Row Level Security
 
 RLS is enabled on every table. All policies are `to authenticated` and compare against
@@ -90,7 +97,7 @@ the server (service role), so a client cannot mark a reminder as emailed.
 
 ## Verified by tests
 
-`supabase/tests/database/rls.test.sql` (32 checks), `contacts.test.sql` (17 checks), `interactions.test.sql` (30 checks) and
-`src/services/supabaseStore.integration.test.ts` (13 end-to-end tests through Supabase Auth and the REST API) cover: signup bootstrap, duplicate
+`supabase/tests/database/rls.test.sql` (32 checks), `contacts.test.sql` (17 checks), `interactions.test.sql` (30 checks), `birthdays.test.sql` (46 checks) and
+`src/services/supabaseStore.integration.test.ts` (16 end-to-end tests through Supabase Auth and the REST API) cover: signup bootstrap, duplicate
 prevention, server-only email status, birthday and timezone validation, contact normalisation and field limits, read-only ownership columns, last-contact triggers,
 cascades, and two users unable to read, change, delete or attach data to each other's records.

@@ -44,6 +44,8 @@ const CONSTRAINT_MESSAGES: Record<string, string> = {
   interactions_occurred_on_range: 'The date must be in 1900 or later.',
   interactions_notes_check: 'Notes are limited to 5,000 characters.',
   reminder_preferences_checkin_defaults_valid: 'Check-in intervals must be whole numbers from 1 to 730 days.',
+  reminder_preferences_birthday_schedules_valid:
+    'Birthday reminders: 0 to 60 days before, one per day, up to 6 per relationship type. The on-the-day reminder is "Birthday today".',
 };
 
 export function friendlyDbError(error: Pick<PostgrestError, 'message'> & Partial<Pick<PostgrestError, 'code'>>): string | null {

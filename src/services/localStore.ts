@@ -6,6 +6,7 @@ import { DEFAULT_CHECKIN_INTERVALS, DEFAULT_DUE_SOON_WINDOW, deriveLastContacted
 import { normalizeInteractionInput, validateInteraction } from '@/utils/interactions';
 import { DEFAULT_BIRTHDAY_SCHEDULES, validateBirthdaySchedules } from '@/utils/birthdays';
 import { assertValidContact, normalizeContactInput, normalizeContactPatch } from '@/utils/contacts';
+import { applyStatusDates, normalizeGiftPatch, validateGift } from '@/utils/gifts';
 import { addDays, todayInTimeZone } from '@/utils/dates';
 import type { DataStore, Session } from './dataStore';
 import { buildSeed } from './seed';
@@ -80,6 +81,10 @@ function load(userId: string): UserDB {
   if (!db) throw new Error('Account data not found. Please sign in again.');
   for (const c of db.contacts) migrateContact(db, c);
   for (const i of db.interactions) i.updated_at ??= i.created_at;
+  // Demo data saved before Phase 6 has no purchase/gift dates.
+  for (const g of db.gifts) {
+    if (g.purchased_on === undefined || g.given_on === undefined) Object.assign(g, applyStatusDates(g, g.updated_at.slice(0, 10)));
+  }
   return db;
 }
 function save(userId: string, db: UserDB) {
@@ -118,6 +123,30 @@ function migrateContact(db: UserDB, c: Contact) {
 function assertValidInteraction(input: InteractionInput) {
   const errors = Object.values(validateInteraction(input, validationToday()));
   if (errors.length) throw new Error(errors[0]);
+}
+
+/** Mirrors the database: validation, trimming and status dates (normalize_gift trigger). */
+function prepareGift(db: UserDB, input: GiftInput): GiftInput & Pick<GiftIdea, 'purchased_on' | 'given_on'> {
+  const today = todayInTimeZone(db.profile.timezone);
+  const clean = normalizeGiftPatch(input);
+  const errors = Object.values(validateGift(clean, validationToday()));
+  if (errors.length) throw new Error(errors[0]);
+  if (!db.contacts.some((c) => c.id === clean.contact_id)) throw new Error('That person no longer exists. Refresh the page and try again.');
+  return applyStatusDates(clean, today);
+}
+
+/** Mirrors handle_gift_change: a purchased or given gift completes open gift preparation reminders. */
+function completeGiftReminders(db: UserDB, gift: GiftIdea, before?: GiftIdea) {
+  if (gift.status !== 'purchased' && gift.status !== 'given') return;
+  const changed = !before || (before.status !== 'purchased' && before.status !== 'given')
+    || before.contact_id !== gift.contact_id || before.occasion_date !== gift.occasion_date;
+  if (!changed) return;
+  for (const n of db.notifications) {
+    if (n.contact_id !== gift.contact_id || n.type !== 'gift_preparation' || n.completed_at) continue;
+    if (gift.occasion_date && n.dedupe_key.split(':')[2]?.slice(0, 10) !== gift.occasion_date) continue;
+    n.completed_at = gift.updated_at;
+    n.read_at ??= gift.updated_at;
+  }
 }
 
 function mustFind<T extends { id: string }>(list: T[], id: string, what: string): T {
@@ -327,15 +356,18 @@ export const localStore: DataStore = {
   createGift(userId, input) {
     return mutate(userId, (db) => {
       const now = new Date().toISOString();
-      const gift: GiftIdea = { ...input, id: uid(), user_id: userId, created_at: now, updated_at: now };
+      const gift: GiftIdea = { ...prepareGift(db, input), id: uid(), user_id: userId, created_at: now, updated_at: now };
       db.gifts.push(gift);
+      completeGiftReminders(db, gift);
       return gift;
     });
   },
   updateGift(userId, id, patch: Partial<GiftInput>) {
     return mutate(userId, (db) => {
       const g = mustFind(db.gifts, id, 'Gift');
-      Object.assign(g, patch, { updated_at: new Date().toISOString() });
+      const before = { ...g };
+      Object.assign(g, prepareGift(db, { ...g, ...patch }), { updated_at: new Date().toISOString() });
+      completeGiftReminders(db, g, before);
       return g;
     });
   },

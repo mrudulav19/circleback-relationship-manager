@@ -170,10 +170,13 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       async createGift(input) {
         const g = await dataStore.createGift(uidv(), input);
         setGifts((xs) => [...xs, g]);
+        // A purchased or given gift completes open gift preparation reminders.
+        if (g.status === 'purchased' || g.status === 'given') await reloadNotifications();
       },
       async updateGift(id, patch) {
         const g = await dataStore.updateGift(uidv(), id, patch);
         setGifts((xs) => xs.map((x) => (x.id === id ? { ...g } : x)));
+        if (g.status === 'purchased' || g.status === 'given') await reloadNotifications();
       },
       async deleteGift(id) {
         await dataStore.deleteGift(uidv(), id);

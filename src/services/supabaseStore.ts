@@ -4,6 +4,7 @@ import type {
 } from '@/types';
 import { createSupabaseClient } from '@/lib/supabase';
 import { normalizeContactInput, normalizeContactPatch } from '@/utils/contacts';
+import { normalizeGiftPatch } from '@/utils/gifts';
 import { normalizeInteractionInput } from '@/utils/interactions';
 import type { AuthEvent, DataStore, Session } from './dataStore';
 
@@ -19,7 +20,9 @@ import type { AuthEvent, DataStore, Session } from './dataStore';
  *  - signup creates the profile and default reminder preferences;
  *  - last_contacted_at = later of the date typed on the contact form and the latest interaction,
  *    recomputed on every interaction insert, edit and delete; next_checkin_on is a generated column;
- *  - logging an interaction completes open overdue reminders for that person.
+ *  - logging an interaction completes open overdue reminders for that person;
+ *  - gift purchase/given dates follow the status, and a purchased or given gift completes
+ *    open gift preparation reminders for that person.
  */
 
 const toSession = (s: SbSession | null): Session | null =>
@@ -43,6 +46,14 @@ const CONSTRAINT_MESSAGES: Record<string, string> = {
   interactions_occurred_on_not_future: 'The date cannot be in the future.',
   interactions_occurred_on_range: 'The date must be in 1900 or later.',
   interactions_notes_check: 'Notes are limited to 5,000 characters.',
+  gift_ideas_name_check: 'Gift names must be 1 to 160 characters.',
+  gift_ideas_description_check: 'Descriptions are limited to 2,000 characters.',
+  gift_ideas_notes_check: 'Gift notes are limited to 2,000 characters.',
+  gift_ideas_estimated_price_check: 'Price must be zero or more.',
+  gift_ideas_price_max: 'Price must be at most 1,000,000.',
+  gift_ideas_dates_range: 'Gift dates must be in 1900 or later.',
+  gift_ideas_dates_not_future: 'Purchase and gift dates cannot be in the future.',
+  gift_ideas_status_dates: 'A gift cannot be given before it was bought.',
   reminder_preferences_checkin_defaults_valid: 'Check-in intervals must be whole numbers from 1 to 730 days.',
   reminder_preferences_birthday_schedules_valid:
     'Birthday reminders: 0 to 60 days before, one per day, up to 6 per relationship type. The on-the-day reminder is "Birthday today".',
@@ -314,11 +325,11 @@ export function createSupabaseStore(url: string, key: string, client?: SupabaseC
       return rows.map(asGift);
     },
     async createGift(userId, input) {
-      return asGift(must(await sb.from('gift_ideas').insert({ ...input, user_id: userId }).select('*').single<GiftIdea>(), 'Gift'));
+      return asGift(must(await sb.from('gift_ideas').insert({ ...normalizeGiftPatch(input), user_id: userId }).select('*').single<GiftIdea>(), 'Gift'));
     },
     async updateGift(userId, id, patch: Partial<GiftInput>) {
       return asGift(must(
-        await sb.from('gift_ideas').update(patch).eq('id', id).eq('user_id', userId).select('*').single<GiftIdea>(),
+        await sb.from('gift_ideas').update(normalizeGiftPatch(patch)).eq('id', id).eq('user_id', userId).select('*').single<GiftIdea>(),
         'Gift',
       ));
     },

@@ -3,7 +3,8 @@
  * (supabase/tests/database/interactions.test.sql), so both modes behave identically.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { ContactInput } from '@/types';
+import type { ContactInput, GiftInput } from '@/types';
+import { generateReminders } from '@/utils/reminders';
 import { addDays, todayInTimeZone } from '@/utils/dates';
 
 class MemoryStorage {
@@ -83,5 +84,68 @@ describe('localStore relationship tracking', () => {
     expect(ids).toContain(a.id);
     expect(ids).not.toContain(b.id);
     expect(changed.every((x) => x.checkin_interval_days === 45)).toBe(true);
+  });
+});
+
+/** Same gift rules as supabase/tests/database/gifts.test.sql. */
+describe('localStore gift planner', () => {
+  let uid = '';
+  beforeEach(async () => {
+    (globalThis.localStorage as unknown as MemoryStorage).clear();
+    const { session } = await localStore.signUp(`g${Math.random()}@example.com`, 'password-123', 'G', 'UTC');
+    uid = session!.user_id;
+  });
+  const md = (offset: number) => {
+    const [, m, d] = addDays(TODAY, offset).split('-').map(Number);
+    return { birthday_month: m, birthday_day: d };
+  };
+  const giftFor = (contact_id: string, over: Partial<GiftInput> = {}): GiftInput => ({
+    contact_id, name: '  Glaze   sampler ', description: '', estimated_price: 45, status: 'idea', notes: ' ', occasion_date: null, ...over,
+  });
+
+  it('trims text and keeps purchase/given dates in step with the status', async () => {
+    const c = await localStore.createContact(uid, person());
+    const g = await localStore.createGift(uid, giftFor(c.id));
+    expect(g).toMatchObject({ name: 'Glaze sampler', notes: '', purchased_on: null, given_on: null });
+    const bought = await localStore.updateGift(uid, g.id, { status: 'purchased' });
+    expect(bought).toMatchObject({ purchased_on: TODAY, given_on: null });
+    const given = await localStore.updateGift(uid, g.id, { status: 'given' });
+    expect(given).toMatchObject({ purchased_on: TODAY, given_on: TODAY });
+    const back = await localStore.updateGift(uid, g.id, { status: 'idea' });
+    expect(back).toMatchObject({ purchased_on: null, given_on: null });
+  });
+
+  it('rejects invalid gifts', async () => {
+    const c = await localStore.createContact(uid, person());
+    await expect(localStore.createGift(uid, giftFor(c.id, { name: ' ' }))).rejects.toThrow(/name/);
+    await expect(localStore.createGift(uid, giftFor(c.id, { estimated_price: -5 }))).rejects.toThrow(/Price/);
+    await expect(localStore.createGift(uid, giftFor(c.id, { status: 'given', given_on: addDays(TODAY, 3) }))).rejects.toThrow(/future/);
+    await expect(localStore.createGift(uid, giftFor('missing'))).rejects.toThrow(/no longer exists/);
+  });
+
+  it('scenario 3: buying the gift completes the open gift preparation reminder', async () => {
+    const c = await localStore.createContact(uid, person({ relationship_type: 'close_friend', ...md(1) }));
+    const g = await localStore.createGift(uid, giftFor(c.id));
+    const prefs = await localStore.getPreferences(uid);
+    const candidates = generateReminders([c], [g], prefs, TODAY);
+    expect(candidates.map((x) => x.type)).toEqual(['gift_preparation']);
+    let list = await localStore.syncReminders(uid, candidates, true);
+    expect(list.find((x) => x.type === 'gift_preparation')?.completed_at).toBeNull();
+
+    await localStore.updateGift(uid, g.id, { status: 'purchased' });
+    list = await localStore.listNotifications(uid);
+    const n = list.find((x) => x.type === 'gift_preparation')!;
+    expect(n.completed_at).not.toBeNull();
+    expect(n.read_at).not.toBeNull();
+  });
+
+  it('a gift for another occasion does not complete the birthday reminder', async () => {
+    const c = await localStore.createContact(uid, person({ relationship_type: 'close_friend', ...md(1) }));
+    const prefs = await localStore.getPreferences(uid);
+    await localStore.syncReminders(uid, generateReminders([c], [], prefs, TODAY), true);
+    await localStore.createGift(uid, giftFor(c.id, { status: 'purchased', occasion_date: addDays(TODAY, 40) }));
+    expect((await localStore.listNotifications(uid))[0].completed_at).toBeNull();
+    await localStore.createGift(uid, giftFor(c.id, { status: 'purchased', occasion_date: addDays(TODAY, 1) }));
+    expect((await localStore.listNotifications(uid))[0].completed_at).not.toBeNull();
   });
 });

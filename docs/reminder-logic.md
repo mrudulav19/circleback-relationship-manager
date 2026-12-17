@@ -59,7 +59,7 @@ fires per day. Postgres runs the same rule in `birthday_reminders_due()`. Detail
 |---|---|
 | `checkin_overdue` | Contact's status is Overdue |
 | `upcoming_birthday` | The due schedule rule (see catch-up) is of that type |
-| `gift_preparation` | The due schedule rule is of that type; body mentions unpurchased gift ideas |
+| `gift_preparation` | The due schedule rule is of that type; body lists the open ideas, the gift that is ready, or suggests a card. Completed automatically when a gift for that birthday is purchased or given ([gift-planner.md](gift-planner.md)) |
 | `birthday_today` | Birthday is today |
 
 Preferences: `notify_checkins`, `notify_birthdays` (upcoming + today), `notify_gifts`.

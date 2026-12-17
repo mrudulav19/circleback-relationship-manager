@@ -1,6 +1,8 @@
 import { AlarmClock, CakeSlice, CalendarClock, Gift, MessageSquarePlus, Plus, Users } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { GiftPrepList } from '@/components/gifts/GiftPrepList';
+import { giftPreparationList } from '@/utils/gifts';
 import { useAppData } from '@/hooks/useAppData';
 import { useContactInsights } from '@/hooks/useContactInsights';
 import { Avatar } from '@/components/ui/Avatar';
@@ -30,11 +32,12 @@ export function DashboardPage() {
   const needsAttention = [...overdue, ...insights.filter((i) => i.checkIn.status === 'due_soon').sort((a, b) => a.checkIn.daysUntil - b.checkIn.daysUntil)];
   const birthdays = useMemo(() => upcomingBirthdays(contacts, today, 30), [contacts, today]);
 
-  // Gift prep: upcoming birthdays (≤14 days) for people whose gift is not purchased yet.
-  const giftReminders = birthdays
-    .filter((b) => b.daysUntil <= 14)
-    .map((b) => ({ ...b, pending: gifts.filter((g) => g.contact_id === b.contact.id && (g.status === 'idea' || g.status === 'planned')), ready: gifts.some((g) => g.contact_id === b.contact.id && g.status === 'purchased') }))
-    .filter((b) => !b.ready && (b.pending.length > 0 || ['close_friend', 'family'].includes(b.contact.relationship_type)));
+  // Gift prep: birthdays in the next 2 weeks that need a gift (schedule has a gift reminder,
+  // or ideas are saved) and have nothing purchased or given yet. Same rules as the planner.
+  const giftReminders = useMemo(
+    () => giftPreparationList(contacts, gifts, prefs?.birthday_schedules ?? {}, today, 14).filter((p) => p.state !== 'ready'),
+    [contacts, gifts, prefs, today],
+  );
 
   const recent = [...interactions].sort((a, b) => b.occurred_on.localeCompare(a.occurred_on)).slice(0, 5);
   const first = profile?.display_name.split(' ')[0] ?? '';
@@ -127,19 +130,7 @@ export function DashboardPage() {
           {giftReminders.length === 0 ? (
             <EmptyState icon={<Gift size={20} />} title="Nothing to prepare">Gifts for upcoming birthdays are sorted.</EmptyState>
           ) : (
-            <ul className="space-y-3">
-              {giftReminders.map((b) => (
-                <li key={b.contact.id} className="rounded-2xl bg-lavender-50/70 p-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <Link to={`/people/${b.contact.id}`} className="font-medium hover:text-lavender-700">{b.contact.full_name}</Link>
-                    <span className="text-xs font-medium text-lavender-700">Birthday {relativeDays(b.daysUntil)}</span>
-                  </div>
-                  <p className="mt-0.5 text-sm text-ink-500">
-                    {b.pending.length ? `Idea: ${b.pending.map((g) => g.name).join(', ')}` : 'No gift idea saved yet'}
-                  </p>
-                </li>
-              ))}
-            </ul>
+            <GiftPrepList items={giftReminders} layout="list" />
           )}
         </Card>
 

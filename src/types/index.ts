@@ -86,15 +86,23 @@ export interface GiftIdea {
   estimated_price: number | null;
   status: GiftStatus;
   notes: string;
+  /** The birthday or other occasion the gift is for (optional). */
   occasion_date: ISODate | null;
+  /** Set when the gift is purchased (defaults to the owner's today). Null for ideas and plans. */
+  purchased_on: ISODate | null;
+  /** Set when the gift is given (defaults to the owner's today). Null until then. */
+  given_on: ISODate | null;
+  /** Date added. */
   created_at: ISODateTime;
   updated_at: ISODateTime;
 }
 
+/** purchased_on / given_on may be left out: the data store fills them from the status. */
 export type GiftInput = Pick<
   GiftIdea,
   'contact_id' | 'name' | 'description' | 'estimated_price' | 'status' | 'notes' | 'occasion_date'
->;
+> &
+  Partial<Pick<GiftIdea, 'purchased_on' | 'given_on'>>;
 
 export interface AppNotification {
   id: string;

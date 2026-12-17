@@ -9,9 +9,10 @@
  */
 import { createClient } from '@supabase/supabase-js';
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { ContactInput, ReminderPreferences } from '@/types';
+import type { ContactInput, GiftInput, ReminderPreferences } from '@/types';
 import { DEFAULT_BIRTHDAY_SCHEDULES, upcomingBirthdays } from '@/utils/birthdays';
 import { addDays, parseISODate, todayInTimeZone } from '@/utils/dates';
+import { giftPreparationList } from '@/utils/gifts';
 import { generateReminders } from '@/utils/reminders';
 import type { DataStore, Session } from './dataStore';
 import { createSupabaseStore } from './supabaseStore';
@@ -261,5 +262,104 @@ describe.skipIf(!url)('supabaseStore (integration)', () => {
     expect(aliceIds.size).toBeGreaterThan(0);
     expect((rows as { contact_id: string }[]).filter((r) => aliceIds.has(r.contact_id))).toEqual([]);
     expect((due as { contact_id: string; user_id: string }[]).filter((r) => aliceIds.has(r.contact_id) || r.user_id === a.user_id)).toEqual([]);
+  });
+
+  describe('gift planner', () => {
+    const carolClient = newClient();
+    const carol = newStore(carolClient);
+    let cs: Session;
+    const tz = 'America/Los_Angeles';
+    const local = todayInTimeZone(tz);
+    const md = (days: number) => {
+      const { month, day } = parseISODate(addDays(local, days));
+      return { birthday_month: month, birthday_day: day };
+    };
+    const gift = (contact_id: string, over: Partial<GiftInput> = {}): GiftInput => ({
+      contact_id, name: 'Gift', description: '', estimated_price: null, status: 'idea', notes: '', occasion_date: null, ...over,
+    });
+
+    beforeAll(async () => {
+      const r = await carol.signUp(`carol+${stamp}@example.com`, 'correct-horse-3', 'Carol', tz);
+      if (!r.session) throw new Error('Disable email confirmations for the local test stack');
+      cs = r.session;
+    });
+
+    it('saves every field, trims text and dates the status in the user timezone', async () => {
+      const c = await carol.createContact(cs.user_id, contact({ full_name: 'Gift Gwen' }));
+      const g = await carol.createGift(cs.user_id, gift(c.id, {
+        name: '  Glaze   sampler ', description: ' Six jars ', estimated_price: 45.5, notes: ' 4th St. ', occasion_date: addDays(local, 40),
+      }));
+      expect(g).toMatchObject({
+        name: 'Glaze sampler', description: 'Six jars', estimated_price: 45.5, notes: '4th St.', status: 'idea',
+        occasion_date: addDays(local, 40), purchased_on: null, given_on: null,
+      });
+      expect(g.created_at).toBeTruthy();
+      const bought = await carol.updateGift(cs.user_id, g.id, { status: 'purchased' });
+      expect(bought).toMatchObject({ purchased_on: local, given_on: null });
+      const given = await carol.updateGift(cs.user_id, g.id, { status: 'given', given_on: local });
+      expect(given).toMatchObject({ purchased_on: local, given_on: local });
+      expect((await carol.listGifts(cs.user_id)).find((x) => x.id === g.id)?.status).toBe('given');
+      await carol.deleteGift(cs.user_id, g.id);
+      expect((await carol.listGifts(cs.user_id)).some((x) => x.id === g.id)).toBe(false);
+    });
+
+    it('database constraints come back as readable messages', async () => {
+      const c = await carol.createContact(cs.user_id, contact({ full_name: 'Strict Stu' }));
+      await expect(carol.createGift(cs.user_id, gift(c.id, { estimated_price: -1 }))).rejects.toThrow('Price must be zero or more.');
+      await expect(carol.createGift(cs.user_id, gift(c.id, { estimated_price: 2_000_000 }))).rejects.toThrow('Price must be at most 1,000,000.');
+      await expect(carol.createGift(cs.user_id, gift(c.id, { status: 'purchased', purchased_on: addDays(local, 5) })))
+        .rejects.toThrow('Purchase and gift dates cannot be in the future.');
+      await expect(carol.createGift(cs.user_id, gift(c.id, { name: '   ' }))).rejects.toThrow('Gift names must be 1 to 160 characters.');
+    });
+
+    it('scenario 3: a best friend\'s birthday tomorrow brings a gift reminder, and buying the gift completes it', async () => {
+      const c = await carol.createContact(cs.user_id, contact({ full_name: 'Tomorrow Tess', relationship_type: 'close_friend', ...md(1) }));
+      const idea = await carol.createGift(cs.user_id, gift(c.id, { name: 'Pottery class' }));
+      const prefs = await carol.getPreferences(cs.user_id);
+      const candidates = generateReminders([c], [idea], prefs, local);
+      expect(candidates.map((x) => x.type)).toEqual(['gift_preparation']);
+      expect(candidates[0].body).toBe('Birthday tomorrow. 1 gift idea not yet purchased: Pottery class.');
+      const list = await carol.syncReminders(cs.user_id, candidates, prefs.email_enabled);
+      expect(list.find((n) => n.contact_id === c.id)?.completed_at).toBeNull();
+
+      await carol.updateGift(cs.user_id, idea.id, { status: 'purchased' });
+      const after = (await carol.listNotifications(cs.user_id)).find((n) => n.contact_id === c.id);
+      expect(after?.completed_at).toBeTruthy();
+      expect(after?.read_at).toBeTruthy();
+    });
+
+    it('gift_preparation() and the app agree on readiness for every upcoming birthday', async () => {
+      const ready = await carol.createContact(cs.user_id, contact({ full_name: 'Ready Rae', relationship_type: 'family', ...md(4) }));
+      await carol.createGift(cs.user_id, gift(ready.id, { name: 'Seeds', status: 'purchased' }));
+      const other = await carol.createContact(cs.user_id, contact({ full_name: 'Other Occasion Oz', relationship_type: 'close_friend', ...md(9) }));
+      await carol.createGift(cs.user_id, gift(other.id, { name: 'Scarf', occasion_date: addDays(local, 60) }));
+      const colleague = await carol.createContact(cs.user_id, contact({ full_name: 'Colleague Cai', relationship_type: 'colleague', ...md(2) }));
+      await carol.createGift(cs.user_id, gift(colleague.id, { name: 'Mug' }));
+      await carol.createContact(cs.user_id, contact({ full_name: 'No Gift Rule Nia', relationship_type: 'acquaintance', ...md(3) }));
+
+      const [contacts, gifts, prefs] = await Promise.all([carol.listContacts(cs.user_id), carol.listGifts(cs.user_id), carol.getPreferences(cs.user_id)]);
+      const fromApp = giftPreparationList(contacts, gifts, prefs.birthday_schedules, local, 30)
+        .map((p) => [p.birthday.contact.id, p.birthday.date, p.birthday.daysUntil, p.state, p.ideas.length, p.ready.length, p.reminderOn, p.hasGiftRule]);
+      const { data, error } = await carolClient.rpc('gift_preparation', { p_within_days: 30 });
+      expect(error).toBeNull();
+      const fromDb = (data as { contact_id: string; birthday: string; days_until: number; state: string; idea_count: number; ready_count: number; gift_reminder_on: string | null; has_gift_rule: boolean }[])
+        .map((r) => [r.contact_id, r.birthday, r.days_until, r.state, r.idea_count, r.ready_count, r.gift_reminder_on, r.has_gift_rule]);
+      expect(fromDb).toEqual(fromApp);
+      const states = Object.fromEntries(fromApp.map((r) => [contacts.find((c) => c.id === r[0])!.full_name, r[3]]));
+      expect(states).toMatchObject({ 'Ready Rae': 'ready', 'Other Occasion Oz': 'none', 'Colleague Cai': 'ideas' });
+      expect(states['No Gift Rule Nia']).toBeUndefined();
+    });
+
+    it('Bob cannot read, change, delete or attach gifts to Carol\'s people', async () => {
+      const c = await carol.createContact(cs.user_id, contact({ full_name: 'Secret Sal' }));
+      const g = await carol.createGift(cs.user_id, gift(c.id, { name: 'Surprise' }));
+      expect((await bob.listGifts(cs.user_id)).length).toBe(0);
+      await expect(bob.updateGift(b.user_id, g.id, { name: 'Hacked' })).rejects.toThrow();
+      await bob.deleteGift(b.user_id, g.id);
+      await expect(bob.createGift(b.user_id, gift(c.id, { name: 'Planted' }))).rejects.toThrow();
+      const { data } = await bobClient.rpc('gift_preparation', { p_within_days: 365 });
+      expect((data as { user_id: string }[]).filter((r) => r.user_id === cs.user_id)).toEqual([]);
+      expect((await carol.listGifts(cs.user_id)).find((x) => x.id === g.id)?.name).toBe('Surprise');
+    });
   });
 });

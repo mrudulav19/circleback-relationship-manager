@@ -1,6 +1,7 @@
 import type { Contact, GiftIdea, Interaction, ISODate } from '@/types';
 import { addDays, parseISODate } from '@/utils/dates';
 import { uid } from '@/lib/id';
+import { applyStatusDates } from '@/utils/gifts';
 
 /** Fictional demo people, positioned relative to "today" so every feature has something to show. */
 export function buildSeed(userId: string, today: ISODate) {
@@ -37,16 +38,23 @@ export function buildSeed(userId: string, today: ISODate) {
     ix(ava, 'call', 24, 'Long catch-up call about her new job.'),
   ];
 
-  const gift = (contact: Contact, name: string, status: GiftIdea['status'], price: number | null, description: string, daysAgo = 3): GiftIdea => ({
-    id: uid(), user_id: userId, contact_id: contact.id, name, description, estimated_price: price, status, notes: '', occasion_date: null,
+  const gift = (
+    contact: Contact, name: string, status: GiftIdea['status'], price: number | null, description: string,
+    daysAgo = 3, extra: Partial<GiftIdea> = {},
+  ): GiftIdea => ({
+    id: uid(), user_id: userId, contact_id: contact.id, name, description, estimated_price: price, notes: '', occasion_date: null,
     created_at: new Date(Date.now() - daysAgo * 86_400_000).toISOString(), updated_at: now,
+    ...applyStatusDates({ status, purchased_on: extra.purchased_on ?? null, given_on: extra.given_on ?? null }, today),
+    ...extra,
   });
   const gifts: GiftIdea[] = [
-    gift(ava, 'Handmade glaze sampler', 'planned', 45, 'Set of stoneware glazes for her pottery class.'),
+    gift(ava, 'Handmade glaze sampler', 'planned', 45, 'Set of stoneware glazes for her pottery class.', 3, { notes: 'The studio shop on 4th St. sells the small jars.' }),
+    gift(ava, 'Trail running socks', 'idea', 18, 'Merino, size M.'),
     gift(leo, 'Cast-iron skillet', 'idea', 60, 'His old pan did not survive the move.'),
-    gift(rose, 'Heirloom seed collection', 'purchased', 25, 'Tomato and basil varieties for spring.', 10),
+    gift(rose, 'Heirloom seed collection', 'purchased', 25, 'Tomato and basil varieties for spring.', 10, { purchased_on: addDays(today, -6) }),
     gift(sam, 'Rare jazz pressing', 'idea', 80, ''),
-    gift(hannah, 'Travel journal', 'given', 30, 'Given for her last birthday.', 300),
+    gift(hannah, 'Travel journal', 'given', 30, 'Linen cover, dotted pages.', 320, { purchased_on: addDays(today, -300), given_on: addDays(today, -293), notes: 'She took it to Lisbon.' }),
+    gift(rose, 'Crossword annual', 'given', 15, '', 380, { purchased_on: addDays(today, -366), given_on: addDays(today, -365) }),
   ];
 
   return { contacts, interactions, gifts };

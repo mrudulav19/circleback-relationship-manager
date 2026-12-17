@@ -8,7 +8,7 @@ import { Badge, RelationshipBadge, StatusBadge } from '@/components/ui/Badge';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { Modal } from '@/components/ui/Modal';
+import { DeleteContactModal } from '@/components/contacts/DeleteContactModal';
 import { ClosenessHearts } from '@/components/contacts/ClosenessPicker';
 import { LogInteractionModal } from '@/components/interactions/LogInteractionModal';
 import { Timeline } from '@/components/interactions/Timeline';
@@ -28,9 +28,11 @@ export function ContactProfilePage() {
   const [logOpen, setLogOpen] = useState(false);
   const [giftModal, setGiftModal] = useState<{ open: boolean; gift?: GiftIdea }>({ open: false });
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [removing, setRemoving] = useState(false);
 
   const c = contactById(id);
-  if (!c) return <NotFoundPage />;
+  // While a delete is finishing the contact is already gone from state: render nothing, not a 404.
+  if (!c) return removing ? null : <NotFoundPage />;
 
   const checkIn = getCheckInInfo(c, today, prefs?.due_soon_window_days);
   const bday = getUpcomingBirthday(c, today);
@@ -132,13 +134,23 @@ export function ContactProfilePage() {
         contactId={c.id}
         onSubmit={(input) => (giftModal.gift ? data.updateGift(giftModal.gift.id, input) : data.createGift(input))}
       />
-      <Modal open={confirmDelete} onClose={() => setConfirmDelete(false)} title={`Remove ${c.full_name}?`}>
-        <p className="text-ink-700">This permanently deletes their profile, interaction history, gift ideas and reminders.</p>
-        <div className="mt-6 flex justify-end gap-2">
-          <Button variant="ghost" onClick={() => setConfirmDelete(false)}>Keep</Button>
-          <Button variant="danger" onClick={async () => { await data.deleteContact(c.id); navigate('/people', { replace: true }); }}>Delete</Button>
-        </div>
-      </Modal>
+      <DeleteContactModal
+        contact={c}
+        open={confirmDelete}
+        interactionCount={history.length}
+        giftCount={theirGifts.length}
+        onClose={() => setConfirmDelete(false)}
+        onConfirm={async () => {
+          setRemoving(true);
+          try {
+            await data.deleteContact(c.id);
+          } catch (e) {
+            setRemoving(false);
+            throw e;
+          }
+          navigate('/people', { replace: true, state: { deleted: c.full_name } });
+        }}
+      />
     </>
   );
 }

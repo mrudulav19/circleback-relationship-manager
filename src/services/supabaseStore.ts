@@ -3,6 +3,7 @@ import type {
   AppNotification, Contact, ContactInput, GiftIdea, GiftInput, Interaction, InteractionInput, Profile, ReminderPreferences,
 } from '@/types';
 import { createSupabaseClient } from '@/lib/supabase';
+import { normalizeContactInput, normalizeContactPatch } from '@/utils/contacts';
 import type { AuthEvent, DataStore, Session } from './dataStore';
 
 /**
@@ -22,8 +23,40 @@ import type { AuthEvent, DataStore, Session } from './dataStore';
 const toSession = (s: SbSession | null): Session | null =>
   s?.user ? { user_id: s.user.id, email: s.user.email ?? '' } : null;
 
-function fail(error: PostgrestError | { message: string } | null, fallback = 'Something went wrong'): never {
+/** Readable messages for the database CHECK constraints a person can trip from the contact form. */
+const CONSTRAINT_MESSAGES: Record<string, string> = {
+  contacts_full_name_check: 'Name must be 1 to 120 characters.',
+  contacts_email_check: 'That email address does not look valid.',
+  contacts_email_length: 'That email address is too long.',
+  contacts_phone_check: 'Phone numbers are limited to 40 characters.',
+  contacts_phone_format: 'Phone numbers can use digits, spaces and + ( ) - . / only.',
+  contacts_birthday_pair: 'Choose both a birthday month and day.',
+  contacts_birthday_valid: 'That birthday date does not exist.',
+  contacts_birth_year_check: 'Birth year must be between 1900 and this year.',
+  contacts_birth_year_needs_birthday: 'Add the birthday month and day before the birth year.',
+  contacts_checkin_interval_days_check: 'Check-in interval must be between 1 and 730 days.',
+  contacts_closeness_level_check: 'Closeness must be between 1 and 5.',
+  contacts_interests_valid: 'Use up to 20 interests of at most 40 characters each.',
+  contacts_notes_check: 'Notes are limited to 5,000 characters.',
+};
+
+export function friendlyDbError(error: Pick<PostgrestError, 'message'> & Partial<Pick<PostgrestError, 'code'>>): string | null {
+  if (error.code === '23514') {
+    const name = /check constraint "([^"]+)"/.exec(error.message)?.[1];
+    return (name && CONSTRAINT_MESSAGES[name]) ?? 'Some of those details are not valid. Please check the form.';
+  }
+  // .single() on zero rows: the record was deleted (maybe in another tab) or belongs to someone else.
+  if (error.code === 'PGRST116') return 'That record no longer exists. It may have been deleted in another tab.';
+  if (error.code === '42501') return 'You do not have permission to change that.';
+  if (error.code === '23503') return 'That person no longer exists. Refresh the page and try again.';
+  if (/Failed to fetch|NetworkError|Load failed/i.test(error.message)) return 'Could not reach the server. Check your connection and try again.';
+  return null;
+}
+
+function fail(error: PostgrestError | { message: string; code?: string } | null, fallback = 'Something went wrong'): never {
   const message = error?.message ?? fallback;
+  const friendly = error ? friendlyDbError(error) : null;
+  if (friendly) throw new Error(friendly);
   // Friendlier wording for the errors people actually hit.
   if (/Invalid login credentials/i.test(message)) throw new Error('Incorrect email or password.');
   if (/Email not confirmed/i.test(message)) throw new Error('Please confirm your email address first. Check your inbox for the link.');
@@ -165,14 +198,29 @@ export function createSupabaseStore(url: string, key: string, client?: SupabaseC
 
     // ── Contacts
     async listContacts(userId) {
-      return must(await sb.from('contacts').select('*').eq('user_id', userId).order('full_name').returns<Contact[]>(), 'Contacts');
+      // PostgREST caps a response at 1,000 rows by default, so read in pages.
+      const PAGE = 1000;
+      const all: Contact[] = [];
+      for (let from = 0; ; from += PAGE) {
+        const page = must(
+          await sb.from('contacts').select('*').eq('user_id', userId).order('full_name').order('id')
+            .range(from, from + PAGE - 1).returns<Contact[]>(),
+          'Contacts',
+        );
+        all.push(...page);
+        if (page.length < PAGE) return all;
+      }
     },
     async createContact(userId, input: ContactInput) {
-      return must(await sb.from('contacts').insert({ ...input, user_id: userId }).select('*').single<Contact>(), 'Contact');
+      // The contacts_normalize trigger trims and de-duplicates server-side too.
+      return must(
+        await sb.from('contacts').insert({ ...normalizeContactInput(input), user_id: userId }).select('*').single<Contact>(),
+        'Contact',
+      );
     },
     async updateContact(userId, id, patch) {
       return must(
-        await sb.from('contacts').update(patch).eq('id', id).eq('user_id', userId).select('*').single<Contact>(),
+        await sb.from('contacts').update(normalizeContactPatch(patch)).eq('id', id).eq('user_id', userId).select('*').single<Contact>(),
         'Contact',
       );
     },

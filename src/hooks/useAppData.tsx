@@ -19,6 +19,8 @@ interface AppData {
   notifications: AppNotification[];
   unreadCount: number;
   contactById(id: string): Contact | undefined;
+  /** Re-reads everything from the data store (used by the "Try again" button after a load error). */
+  reload(): void;
 
   updateProfile(patch: Partial<Pick<Profile, 'display_name' | 'timezone'>>): Promise<void>;
   updatePreferences(patch: Partial<ReminderPreferences>): Promise<void>;
@@ -49,6 +51,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
   const [interactions, setInteractions] = useState<Interaction[]>([]);
   const [gifts, setGifts] = useState<GiftIdea[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   const today = useMemo(() => todayInTimeZone(profile?.timezone ?? 'UTC'), [profile?.timezone]);
 
@@ -58,6 +61,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       return;
     }
     let cancelled = false;
+    setError(null);
     (async () => {
       try {
         const [p, pr, c, i, g, n] = await Promise.all([
@@ -78,14 +82,18 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, [userId, loadAttempt]);
 
   // In-app reminder generation. In Phase 8 the scheduled Edge Function does this server-side;
   // the client pass stays as an instant refresh after edits. Dedupe keys make it idempotent.
   useEffect(() => {
     if (!ready || !userId || !prefs || !prefs.in_app_enabled) return;
     const candidates = generateReminders(contacts, gifts, prefs, today);
-    dataStore.syncReminders(userId, candidates, prefs.email_enabled).then((list) => setNotifications([...list]));
+    dataStore
+      .syncReminders(userId, candidates, prefs.email_enabled)
+      .then((list) => setNotifications([...list]))
+      // A failed background refresh must not break the page; the next edit retries.
+      .catch((e) => console.warn('Reminder sync failed', e));
   }, [ready, userId, contacts, gifts, prefs, today]);
 
   const requireUser = useCallback(() => {
@@ -103,6 +111,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       ready, error, today, profile, prefs, contacts, interactions, gifts, notifications,
       unreadCount: notifications.filter((n) => !n.read_at).length,
       contactById: (id) => contacts.find((c) => c.id === id),
+      reload: () => setLoadAttempt((n) => n + 1),
 
       async updateProfile(patch) {
         setProfile({ ...(await dataStore.updateProfile(uidv(), patch)) });

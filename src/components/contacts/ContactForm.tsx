@@ -1,11 +1,16 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { AlertCircle, Info } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import type { ClosenessLevel, Contact, ContactInput, RelationshipType } from '@/types';
 import { RELATIONSHIP_TYPES } from '@/types';
 import { Button } from '@/components/ui/Button';
 import { Select, TextArea, TextInput } from '@/components/ui/Field';
+import { TagInput } from '@/components/ui/TagInput';
 import { CLOSENESS_LABELS, RELATIONSHIP_LABELS } from '@/utils/labels';
-import { isValidMonthDay } from '@/utils/dates';
 import { DEFAULT_CHECKIN_INTERVALS } from '@/utils/checkins';
+import {
+  CONTACT_LIMITS, findPossibleDuplicates, interestCounts, normalizeContactInput, validateContact, type ContactErrors,
+} from '@/utils/contacts';
 import { ClosenessPicker } from './ClosenessPicker';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -13,14 +18,21 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 interface Props {
   initial?: Contact;
   defaults?: Record<RelationshipType, number>;
+  /** All of the user's contacts: for duplicate warnings and interest suggestions. */
+  contacts?: Contact[];
   today: string;
   submitLabel: string;
   onSubmit(input: ContactInput): Promise<void>;
   onCancel(): void;
 }
 
-export function ContactForm({ initial, defaults = DEFAULT_CHECKIN_INTERVALS, today, submitLabel, onSubmit, onCancel }: Props) {
-  const [form, setForm] = useState({
+const FIELD_ORDER: (keyof ContactInput)[] = [
+  'full_name', 'relationship_type', 'closeness_level', 'email', 'phone', 'birthday_month', 'birthday_day', 'birth_year',
+  'last_contacted_at', 'checkin_interval_days', 'interests', 'notes',
+];
+
+export function ContactForm({ initial, defaults = DEFAULT_CHECKIN_INTERVALS, contacts = [], today, submitLabel, onSubmit, onCancel }: Props) {
+  const initialForm = useMemo(() => ({
     full_name: initial?.full_name ?? '',
     relationship_type: (initial?.relationship_type ?? 'friend') as RelationshipType,
     closeness_level: (initial?.closeness_level ?? 3) as ClosenessLevel,
@@ -31,71 +43,86 @@ export function ContactForm({ initial, defaults = DEFAULT_CHECKIN_INTERVALS, tod
     birth_year: initial?.birth_year ? String(initial.birth_year) : '',
     last_contacted_at: initial?.last_contacted_at ?? '',
     checkin_interval_days: String(initial?.checkin_interval_days ?? defaults.friend),
-    interests: initial?.interests.join(', ') ?? '',
+    interests: initial?.interests ?? ([] as string[]),
     notes: initial?.notes ?? '',
-  });
+  }), [initial?.id]);
+  const [form, setForm] = useState(initialForm);
   const [intervalTouched, setIntervalTouched] = useState(Boolean(initial));
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<ContactErrors>({});
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
-  const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((f) => ({ ...f, [key]: value }));
+  const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => {
+    setForm((f) => ({ ...f, [key]: value }));
+    // Clear a field's error as soon as the person edits it.
+    setErrors((e) => (e[key as keyof ContactErrors] ? { ...e, [key]: undefined } : e));
+  };
 
-  const currentYear = Number(today.slice(0, 4));
+  const dirty = JSON.stringify(form) !== JSON.stringify(initialForm);
+  useEffect(() => {
+    if (!dirty || saving) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty, saving]);
+
   const dayOptions = useMemo(() => Array.from({ length: 31 }, (_, i) => i + 1), []);
+  const duplicates = useMemo(() => findPossibleDuplicates(form.full_name, contacts, initial?.id), [form.full_name, contacts, initial?.id]);
+  const suggestions = useMemo(() => interestCounts(contacts).map((t) => t.name), [contacts]);
 
-  function validate() {
-    const e: Record<string, string> = {};
-    if (!form.full_name.trim()) e.full_name = 'Name is required';
-    if (form.email && !/^\S+@\S+\.\S+$/.test(form.email)) e.email = 'Enter a valid email';
-    const hasM = Boolean(form.birthday_month);
-    const hasD = Boolean(form.birthday_day);
-    if (hasM !== hasD) e.birthday_day = 'Choose both month and day';
-    if (hasM && hasD && !isValidMonthDay(Number(form.birthday_month), Number(form.birthday_day))) e.birthday_day = 'That date does not exist';
-    if (form.birth_year) {
-      const y = Number(form.birth_year);
-      if (!Number.isInteger(y) || y < 1900 || y > currentYear) e.birth_year = `Use a year between 1900 and ${currentYear}`;
-      if (form.birthday_month === '2' && form.birthday_day === '29' && y && !(y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)))
-        e.birth_year = `${y} was not a leap year`;
-    }
-    const iv = Number(form.checkin_interval_days);
-    if (!Number.isInteger(iv) || iv < 1 || iv > 730) e.checkin_interval_days = '1 – 730 days';
-    if (form.last_contacted_at && form.last_contacted_at > today) e.last_contacted_at = 'Cannot be in the future';
-    setErrors(e);
-    return Object.keys(e).length === 0;
-  }
+  const toInput = (): ContactInput => ({
+    full_name: form.full_name,
+    relationship_type: form.relationship_type,
+    closeness_level: form.closeness_level,
+    email: form.email.trim() || null,
+    phone: form.phone.trim() || null,
+    birthday_month: form.birthday_month ? Number(form.birthday_month) : null,
+    birthday_day: form.birthday_day ? Number(form.birthday_day) : null,
+    birth_year: form.birth_year ? Number(form.birth_year) : null,
+    last_contacted_at: form.last_contacted_at || null,
+    checkin_interval_days: form.checkin_interval_days === '' ? Number.NaN : Number(form.checkin_interval_days),
+    interests: form.interests,
+    notes: form.notes,
+  });
 
   async function handleSubmit(ev: FormEvent) {
     ev.preventDefault();
-    if (!validate()) return;
+    const input = normalizeContactInput(toInput());
+    const found = validateContact(input, today);
+    setErrors(found);
+    const firstBad = FIELD_ORDER.find((k) => found[k]);
+    if (firstBad) {
+      const el = formRef.current?.querySelector<HTMLElement>(`[name="${firstBad}"]`);
+      el?.focus();
+      el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return;
+    }
     setSaving(true);
     setSubmitError(null);
     try {
-      await onSubmit({
-        full_name: form.full_name.trim(),
-        relationship_type: form.relationship_type,
-        closeness_level: form.closeness_level,
-        email: form.email.trim() || null,
-        phone: form.phone.trim() || null,
-        birthday_month: form.birthday_month ? Number(form.birthday_month) : null,
-        birthday_day: form.birthday_day ? Number(form.birthday_day) : null,
-        birth_year: form.birth_year ? Number(form.birth_year) : null,
-        last_contacted_at: form.last_contacted_at || null,
-        checkin_interval_days: Number(form.checkin_interval_days),
-        interests: form.interests.split(',').map((s) => s.trim()).filter(Boolean),
-        notes: form.notes.trim(),
-      });
+      await onSubmit(input);
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Could not save');
+      setSubmitError(err instanceof Error ? err.message : 'Could not save. Please try again.');
       setSaving(false);
     }
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-8" noValidate>
+    <form ref={formRef} onSubmit={handleSubmit} className="space-y-8" noValidate aria-busy={saving}>
       <section className="card space-y-5 p-5 sm:p-7">
         <h2 className="text-lg font-medium">About them</h2>
-        <TextInput label="Full name" name="full_name" value={form.full_name} onChange={(e) => set('full_name', e.target.value)} error={errors.full_name} autoFocus placeholder="e.g. Ava Thompson" />
+        <TextInput label="Full name" name="full_name" value={form.full_name} onChange={(e) => set('full_name', e.target.value)} error={errors.full_name} autoFocus={!initial} maxLength={CONTACT_LIMITS.nameMax} autoComplete="off" placeholder="e.g. Ava Thompson" />
+        {duplicates.length > 0 && (
+          <p className="-mt-3 flex items-start gap-2 rounded-xl bg-peach-50 px-3 py-2 text-sm text-ink-700">
+            <Info size={16} className="mt-0.5 shrink-0 text-peach-500" />
+            <span>
+              You already have {duplicates.length === 1 ? 'someone' : `${duplicates.length} people`} called{' '}
+              <Link to={`/people/${duplicates[0].id}`} className="font-medium text-lavender-700 hover:underline">{duplicates[0].full_name}</Link>.
+              You can still save if this is a different person.
+            </span>
+          </p>
+        )}
         <div className="grid gap-5 sm:grid-cols-2">
           <Select
             label="Relationship"
@@ -119,15 +146,15 @@ export function ContactForm({ initial, defaults = DEFAULT_CHECKIN_INTERVALS, tod
           </div>
         </div>
         <div className="grid gap-5 sm:grid-cols-2">
-          <TextInput label="Email" hint="optional" name="email" type="email" value={form.email} onChange={(e) => set('email', e.target.value)} error={errors.email} />
-          <TextInput label="Phone" hint="optional" name="phone" type="tel" value={form.phone} onChange={(e) => set('phone', e.target.value)} />
+          <TextInput label="Email" hint="optional" name="email" type="email" value={form.email} onChange={(e) => set('email', e.target.value)} error={errors.email} maxLength={CONTACT_LIMITS.emailMax} autoComplete="off" placeholder="name@example.com" />
+          <TextInput label="Phone" hint="optional" name="phone" type="tel" value={form.phone} onChange={(e) => set('phone', e.target.value)} error={errors.phone} maxLength={CONTACT_LIMITS.phoneMax} autoComplete="off" placeholder="+1 555 123 4567" />
         </div>
       </section>
 
       <section className="card space-y-5 p-5 sm:p-7">
         <h2 className="text-lg font-medium">Birthday</h2>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-          <Select label="Month" name="birthday_month" value={form.birthday_month} onChange={(e) => set('birthday_month', e.target.value)}>
+          <Select label="Month" name="birthday_month" value={form.birthday_month} onChange={(e) => { set('birthday_month', e.target.value); setErrors((x) => ({ ...x, birthday_day: undefined })); }}>
             <option value="">—</option>
             {MONTHS.map((m, i) => (
               <option key={m} value={i + 1}>{m}</option>
@@ -165,13 +192,38 @@ export function ContactForm({ initial, defaults = DEFAULT_CHECKIN_INTERVALS, tod
             error={errors.checkin_interval_days}
           />
         </div>
-        <TextInput label="Interests & hobbies" hint="comma separated" name="interests" value={form.interests} onChange={(e) => set('interests', e.target.value)} placeholder="Pottery, jazz, trail running" />
-        <TextArea label="Personal notes" name="notes" rows={4} value={form.notes} onChange={(e) => set('notes', e.target.value)} placeholder="Things to remember, ask about, or celebrate…" />
+        <TagInput
+          label="Interests & hobbies"
+          name="interests"
+          value={form.interests}
+          onChange={(v) => set('interests', v)}
+          suggestions={suggestions}
+          max={CONTACT_LIMITS.interestsMax}
+          maxLength={CONTACT_LIMITS.interestMax}
+          error={errors.interests}
+          placeholder="Pottery, jazz, trail running"
+        />
+        <TextArea
+          label="Personal notes"
+          hint={`${form.notes.length.toLocaleString()}/${CONTACT_LIMITS.notesMax.toLocaleString()}`}
+          name="notes"
+          rows={5}
+          maxLength={CONTACT_LIMITS.notesMax}
+          value={form.notes}
+          onChange={(e) => set('notes', e.target.value)}
+          error={errors.notes}
+          placeholder="Things to remember, ask about, or celebrate…"
+        />
       </section>
 
-      {submitError && <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{submitError}</p>}
-      <div className="flex justify-end gap-3">
-        <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
+      {Object.values(errors).some(Boolean) && !submitError && (
+        <p className="flex items-center gap-2 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">
+          <AlertCircle size={16} /> Please fix the highlighted fields.
+        </p>
+      )}
+      {submitError && <p className="flex items-center gap-2 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert"><AlertCircle size={16} /> {submitError}</p>}
+      <div className="sticky bottom-0 -mx-1 flex justify-end gap-3 bg-gradient-to-t from-cream-50 via-cream-50 to-transparent px-1 pt-6 pb-4 md:static md:bg-none md:p-0">
+        <Button type="button" variant="ghost" onClick={() => { if (!dirty || window.confirm('Discard your changes?')) onCancel(); }}>Cancel</Button>
         <Button type="submit" disabled={saving}>{saving ? 'Saving…' : submitLabel}</Button>
       </div>
     </form>

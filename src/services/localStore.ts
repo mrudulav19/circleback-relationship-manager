@@ -4,7 +4,8 @@ import type {
 import { uid } from '@/lib/id';
 import { applyInteractionDate, DEFAULT_CHECKIN_INTERVALS, DEFAULT_DUE_SOON_WINDOW } from '@/utils/checkins';
 import { DEFAULT_BIRTHDAY_SCHEDULES } from '@/utils/birthdays';
-import { todayInTimeZone } from '@/utils/dates';
+import { assertValidContact, normalizeContactInput, normalizeContactPatch } from '@/utils/contacts';
+import { addDays, todayInTimeZone } from '@/utils/dates';
 import type { DataStore, Session } from './dataStore';
 import { buildSeed } from './seed';
 
@@ -13,6 +14,9 @@ import { buildSeed } from './seed';
  * Every record is namespaced by user id so separate accounts stay separate on one device.
  * Passwords are NOT stored securely here; this is a UI demo only. Use VITE_DATA_MODE=supabase for real auth.
  */
+
+/** UTC today + 1 day: accepts any date that is already "today" somewhere in the world. */
+const validationToday = () => addDays(new Date().toISOString().slice(0, 10), 1);
 
 interface UserDB {
   profile: Profile;
@@ -180,7 +184,9 @@ export const localStore: DataStore = {
   createContact(userId, input: ContactInput) {
     return mutate(userId, (db) => {
       const now = new Date().toISOString();
-      const contact: Contact = { ...input, id: uid(), user_id: userId, created_at: now, updated_at: now };
+      const clean = normalizeContactInput(input);
+      assertValidContact(clean, validationToday());
+      const contact: Contact = { ...clean, id: uid(), user_id: userId, created_at: now, updated_at: now };
       db.contacts.push(contact);
       return contact;
     });
@@ -188,7 +194,9 @@ export const localStore: DataStore = {
   updateContact(userId, id, patch) {
     return mutate(userId, (db) => {
       const c = mustFind(db.contacts, id, 'Contact');
-      Object.assign(c, patch, { updated_at: new Date().toISOString() });
+      const next = { ...c, ...normalizeContactPatch(patch) };
+      assertValidContact(next, validationToday());
+      Object.assign(c, next, { updated_at: new Date().toISOString() });
       return c;
     });
   },

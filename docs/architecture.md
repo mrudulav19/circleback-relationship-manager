@@ -23,7 +23,7 @@
 | Components | `src/components` | Reusable UI (`ui/`), app shell (`layout/`), domain widgets. |
 | Hooks | `src/hooks` | `useAuth` (session), `useAppData` (all user data + actions), `useContactInsights` (derived check-in status). |
 | Services | `src/services` | `DataStore` interface. All reads and writes go through it. |
-| Utils | `src/utils` | Pure, tested logic: dates, check-ins, birthdays, reminder engine. No React, no I/O. |
+| Utils | `src/utils` | Pure, tested logic: dates, check-ins, birthdays, reminder engine, contact validation and directory search (`contacts.ts`). No React, no I/O. |
 | Types | `src/types` | Domain types matching the database columns. |
 
 ## Why a `DataStore` interface
@@ -39,7 +39,7 @@ falling back if Supabase mode is misconfigured.
 - Row Level Security restricts every table to `user_id = auth.uid()`; the `userId` arguments in
   the store are for inserts and query plans, not the security boundary.
 - Composite foreign keys `(contact_id, user_id) → contacts (id, user_id)` stop cross-account links.
-- Column-level grants: users can only change `display_name`/`timezone` on profiles and
+- Column-level grants: users can only change contact fields (never `user_id` or timestamps) on contacts, `display_name`/`timezone` on profiles and
   `read_at`/`completed_at` on notifications. Email delivery status is server-only.
 - Signup bootstrap (profile + preferences) runs in a `security definer` trigger on `auth.users`.
 

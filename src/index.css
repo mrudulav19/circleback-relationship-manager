@@ -1,0 +1,73 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Fraunces Variable', 'Fraunces', ui-serif, Georgia, serif;
+
+  --color-cream-50: #fdfbf7;
+  --color-cream-100: #fbf8f2;
+  --color-cream-200: #f4eee3;
+  --color-cream-300: #e9e0d0;
+
+  --color-ink-900: #2f2a3a;
+  --color-ink-700: #4b4558;
+  --color-ink-500: #77708a;
+  --color-ink-400: #9a93aa;
+
+  --color-lavender-50: #f5f2fb;
+  --color-lavender-100: #ebe5f6;
+  --color-lavender-200: #d9cfee;
+  --color-lavender-400: #a796cf;
+  --color-lavender-500: #8c7bb8;
+  --color-lavender-600: #74639f;
+  --color-lavender-700: #5d4f82;
+
+  --color-sage-50: #f2f6f1;
+  --color-sage-100: #e3ece2;
+  --color-sage-200: #c9dbc8;
+  --color-sage-400: #95b399;
+  --color-sage-500: #7e9c83;
+  --color-sage-600: #637f68;
+  --color-sage-700: #4c6450;
+
+  --color-peach-50: #fdf3ec;
+  --color-peach-100: #fbe6d8;
+  --color-peach-500: #d98e64;
+  --color-peach-700: #a4603c;
+
+  --color-rose-50: #fcf0f0;
+  --color-rose-100: #f8dfdf;
+  --color-rose-500: #c97474;
+  --color-rose-700: #9b4d4d;
+
+  --shadow-soft: 0 1px 2px rgb(47 42 58 / 0.04), 0 6px 20px -8px rgb(47 42 58 / 0.10);
+  --shadow-lift: 0 2px 4px rgb(47 42 58 / 0.05), 0 16px 36px -12px rgb(47 42 58 / 0.18);
+
+  --radius-card: 1.25rem;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-cream-100);
+    color: var(--color-ink-900);
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    @apply font-sans text-[15px] leading-relaxed;
+  }
+  h1, h2, h3 {
+    @apply font-display tracking-tight text-ink-900;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-lavender-400);
+    outline-offset: 2px;
+  }
+}
+
+@utility card {
+  @apply rounded-[var(--radius-card)] bg-white/80 shadow-soft ring-1 ring-cream-300/60 backdrop-blur-sm;
+}
+
+@utility field {
+  @apply w-full rounded-xl border border-cream-300 bg-white px-3.5 py-2.5 text-ink-900 placeholder:text-ink-400 transition focus:border-lavender-400 focus:ring-4 focus:ring-lavender-100 focus:outline-none;
+}

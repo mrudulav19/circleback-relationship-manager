@@ -1,0 +1,151 @@
+import { Plus, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import type { BirthdayRule, RelationshipType, ReminderPreferences } from '@/types';
+import { RELATIONSHIP_TYPES } from '@/types';
+import { useAppData } from '@/hooks/useAppData';
+import { useAuth } from '@/hooks/useAuth';
+import { Button } from '@/components/ui/Button';
+import { Card, CardHeader } from '@/components/ui/Card';
+import { Select, TextInput, Toggle } from '@/components/ui/Field';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { DEFAULT_CHECKIN_INTERVALS } from '@/utils/checkins';
+import { DEFAULT_BIRTHDAY_SCHEDULES } from '@/utils/birthdays';
+import { NOTIFICATION_LABELS, RELATIONSHIP_LABELS } from '@/utils/labels';
+import { todayInTimeZone, formatDate } from '@/utils/dates';
+
+function timezones(): string[] {
+  try {
+    return (Intl as unknown as { supportedValuesOf(k: string): string[] }).supportedValuesOf('timeZone');
+  } catch {
+    return ['UTC'];
+  }
+}
+
+function SavedNote({ show }: { show: boolean }) {
+  return <span className={`text-sm text-sage-600 transition ${show ? 'opacity-100' : 'opacity-0'}`}>Saved</span>;
+}
+
+function useFlash() {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (!on) return;
+    const t = setTimeout(() => setOn(false), 2000);
+    return () => clearTimeout(t);
+  }, [on]);
+  return [on, () => setOn(true)] as const;
+}
+
+export function SettingsPage() {
+  const { profile, prefs, updateProfile, updatePreferences } = useAppData();
+  const { session, signOut } = useAuth();
+  const zones = useMemo(timezones, []);
+
+  const [name, setName] = useState(profile?.display_name ?? '');
+  const [tz, setTz] = useState(profile?.timezone ?? 'UTC');
+  const [profileSaved, flashProfile] = useFlash();
+
+  const [intervals, setIntervals] = useState<Record<RelationshipType, number>>(prefs?.checkin_defaults ?? DEFAULT_CHECKIN_INTERVALS);
+  const [window_, setWindow] = useState(prefs?.due_soon_window_days ?? 3);
+  const [schedules, setSchedules] = useState<Record<RelationshipType, BirthdayRule[]>>(prefs?.birthday_schedules ?? DEFAULT_BIRTHDAY_SCHEDULES);
+  const [rhythmSaved, flashRhythm] = useFlash();
+
+  if (!profile || !prefs) return null;
+
+  const toggle = (key: keyof Pick<ReminderPreferences, 'in_app_enabled' | 'email_enabled' | 'notify_checkins' | 'notify_birthdays' | 'notify_gifts'>) =>
+    (v: boolean) => updatePreferences({ [key]: v });
+
+  const setRule = (rel: RelationshipType, idx: number, patch: Partial<BirthdayRule>) =>
+    setSchedules((s) => ({ ...s, [rel]: s[rel].map((r, i) => (i === idx ? { ...r, ...patch } : r)) }));
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-6">
+      <PageHeader title="Settings" />
+
+      <Card>
+        <CardHeader title="Profile" subtitle={session?.email} />
+        <div className="grid gap-5 sm:grid-cols-2">
+          <TextInput label="Display name" name="display_name" value={name} onChange={(e) => setName(e.target.value)} />
+          <Select label="Timezone" name="timezone" hint={`Today: ${formatDate(todayInTimeZone(tz))}`} value={tz} onChange={(e) => setTz(e.target.value)}>
+            {zones.map((z) => <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>)}
+          </Select>
+        </div>
+        <p className="mt-3 text-sm text-ink-500">Reminders are calculated and sent according to your local date in this timezone.</p>
+        <div className="mt-5 flex items-center justify-end gap-3">
+          <SavedNote show={profileSaved} />
+          <Button disabled={!name.trim()} onClick={async () => { await updateProfile({ display_name: name.trim(), timezone: tz }); flashProfile(); }}>Save profile</Button>
+        </div>
+      </Card>
+
+      <Card>
+        <CardHeader title="Notifications" subtitle="Choose how CircleBack nudges you." />
+        <div className="divide-y divide-cream-200">
+          <Toggle label="In-app notifications" description="Reminders in your notification centre." checked={prefs.in_app_enabled} onChange={toggle('in_app_enabled')} />
+          <Toggle label="Email reminders" description="A daily email when something needs your attention. In-app reminders continue either way." checked={prefs.email_enabled} onChange={toggle('email_enabled')} />
+        </div>
+        <p className="mt-4 mb-1 text-xs font-medium tracking-wide text-ink-400 uppercase">Remind me about</p>
+        <div className="divide-y divide-cream-200">
+          <Toggle label={NOTIFICATION_LABELS.checkin_overdue} checked={prefs.notify_checkins} onChange={toggle('notify_checkins')} />
+          <Toggle label="Birthdays" description="Upcoming birthdays and birthday-today reminders." checked={prefs.notify_birthdays} onChange={toggle('notify_birthdays')} />
+          <Toggle label={NOTIFICATION_LABELS.gift_preparation} checked={prefs.notify_gifts} onChange={toggle('notify_gifts')} />
+        </div>
+        <p className="mt-4 rounded-xl bg-cream-200/60 px-3 py-2 text-xs text-ink-500">Email delivery is not active yet: it arrives with scheduled reminders in Phase 8. Until then emails are shown as "queued".</p>
+      </Card>
+
+      <Card>
+        <CardHeader title="Relationship rhythm" subtitle="Default check-in intervals for new people. You can still change them per person." />
+        <div className="grid gap-4 sm:grid-cols-2">
+          {RELATIONSHIP_TYPES.map((r) => (
+            <TextInput key={r} label={RELATIONSHIP_LABELS[r]} hint="days" type="number" min={1} max={730} name={`interval_${r}`} value={intervals[r]}
+              onChange={(e) => setIntervals((s) => ({ ...s, [r]: Math.max(1, Number(e.target.value) || 1) }))} />
+          ))}
+          <TextInput label="'Due soon' window" hint="days before" type="number" min={0} max={30} name="due_soon" value={window_} onChange={(e) => setWindow(Math.min(30, Math.max(0, Number(e.target.value) || 0)))} />
+        </div>
+
+        <h3 className="mt-8 mb-1 font-sans text-sm font-semibold text-ink-700">Birthday reminder schedules</h3>
+        <p className="mb-4 text-sm text-ink-500">When to be reminded before each birthday.</p>
+        <div className="space-y-4">
+          {RELATIONSHIP_TYPES.map((r) => (
+            <div key={r} className="rounded-2xl bg-cream-50 p-4 ring-1 ring-cream-300/60">
+              <p className="mb-2 text-sm font-medium">{RELATIONSHIP_LABELS[r]}</p>
+              <div className="space-y-2">
+                {schedules[r].map((rule, idx) => (
+                  <div key={idx} className="flex items-center gap-2">
+                    <input type="number" min={0} max={60} aria-label="Days before" className="field w-20 py-1.5" value={rule.days_before}
+                      onChange={(e) => setRule(r, idx, { days_before: Math.min(60, Math.max(0, Number(e.target.value) || 0)) })} />
+                    <span className="text-sm text-ink-500">days before →</span>
+                    <select aria-label="Reminder type" className="field flex-1 py-1.5" value={rule.kind} onChange={(e) => setRule(r, idx, { kind: e.target.value as BirthdayRule['kind'] })}>
+                      <option value="upcoming_birthday">{NOTIFICATION_LABELS.upcoming_birthday}</option>
+                      <option value="gift_preparation">{NOTIFICATION_LABELS.gift_preparation}</option>
+                      <option value="birthday_today">{NOTIFICATION_LABELS.birthday_today}</option>
+                    </select>
+                    <button className="rounded-lg p-1.5 text-ink-400 hover:bg-rose-50 hover:text-rose-700" aria-label="Remove reminder"
+                      onClick={() => setSchedules((s) => ({ ...s, [r]: s[r].filter((_, i) => i !== idx) }))}><X size={15} /></button>
+                  </div>
+                ))}
+              </div>
+              <button className="mt-2 inline-flex items-center gap-1 text-sm text-lavender-600 hover:underline"
+                onClick={() => setSchedules((s) => ({ ...s, [r]: [...s[r], { days_before: 3, kind: 'upcoming_birthday' }] }))}>
+                <Plus size={14} /> Add reminder
+              </button>
+            </div>
+          ))}
+        </div>
+        <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
+          <SavedNote show={rhythmSaved} />
+          <Button variant="ghost" onClick={() => { setIntervals(DEFAULT_CHECKIN_INTERVALS); setSchedules(structuredClone(DEFAULT_BIRTHDAY_SCHEDULES)); setWindow(3); }}>Reset to defaults</Button>
+          <Button onClick={async () => {
+            const cleaned = Object.fromEntries(RELATIONSHIP_TYPES.map((r) => [r, [...schedules[r]].sort((a, b) => b.days_before - a.days_before)])) as Record<RelationshipType, BirthdayRule[]>;
+            setSchedules(cleaned);
+            await updatePreferences({ checkin_defaults: intervals, birthday_schedules: cleaned, due_soon_window_days: window_ });
+            flashRhythm();
+          }}>Save rhythm</Button>
+        </div>
+      </Card>
+
+      <Card>
+        <CardHeader title="Account" />
+        <Button variant="secondary" onClick={signOut}>Sign out</Button>
+      </Card>
+    </div>
+  );
+}

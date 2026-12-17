@@ -1,0 +1,121 @@
+/** Domain types. Field names mirror the planned Supabase schema (snake_case). */
+
+export type ISODate = string; // calendar date, "YYYY-MM-DD"
+export type ISODateTime = string; // full timestamp, ISO 8601
+
+export const RELATIONSHIP_TYPES = ['family', 'close_friend', 'friend', 'colleague', 'acquaintance'] as const;
+export type RelationshipType = (typeof RELATIONSHIP_TYPES)[number];
+
+export const INTERACTION_TYPES = ['call', 'message', 'video_call', 'meeting', 'other'] as const;
+export type InteractionType = (typeof INTERACTION_TYPES)[number];
+
+export const GIFT_STATUSES = ['idea', 'planned', 'purchased', 'given'] as const;
+export type GiftStatus = (typeof GIFT_STATUSES)[number];
+
+export const NOTIFICATION_TYPES = ['checkin_overdue', 'upcoming_birthday', 'gift_preparation', 'birthday_today'] as const;
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
+
+/** 1 = distant … 5 = inner circle */
+export type ClosenessLevel = 1 | 2 | 3 | 4 | 5;
+
+export type CheckInStatus = 'on_track' | 'due_soon' | 'overdue';
+
+export type EmailStatus = 'not_requested' | 'pending' | 'sent' | 'failed' | 'skipped';
+
+export interface Profile {
+  id: string;
+  email: string;
+  display_name: string;
+  timezone: string;
+  created_at: ISODateTime;
+  updated_at: ISODateTime;
+}
+
+export interface Contact {
+  id: string;
+  user_id: string;
+  full_name: string;
+  relationship_type: RelationshipType;
+  closeness_level: ClosenessLevel;
+  email: string | null;
+  phone: string | null;
+  birthday_month: number | null; // 1-12
+  birthday_day: number | null; // 1-31
+  birth_year: number | null; // optional, unknown years supported
+  last_contacted_at: ISODate | null;
+  checkin_interval_days: number;
+  interests: string[];
+  notes: string;
+  created_at: ISODateTime;
+  updated_at: ISODateTime;
+}
+
+export type ContactInput = Omit<Contact, 'id' | 'user_id' | 'created_at' | 'updated_at'>;
+
+export interface Interaction {
+  id: string;
+  user_id: string;
+  contact_id: string;
+  type: InteractionType;
+  occurred_on: ISODate;
+  notes: string;
+  created_at: ISODateTime;
+}
+
+export type InteractionInput = Pick<Interaction, 'contact_id' | 'type' | 'occurred_on' | 'notes'>;
+
+export interface GiftIdea {
+  id: string;
+  user_id: string;
+  contact_id: string;
+  name: string;
+  description: string;
+  estimated_price: number | null;
+  status: GiftStatus;
+  notes: string;
+  occasion_date: ISODate | null;
+  created_at: ISODateTime;
+  updated_at: ISODateTime;
+}
+
+export type GiftInput = Pick<
+  GiftIdea,
+  'contact_id' | 'name' | 'description' | 'estimated_price' | 'status' | 'notes' | 'occasion_date'
+>;
+
+export interface AppNotification {
+  id: string;
+  user_id: string;
+  contact_id: string | null;
+  type: NotificationType;
+  title: string;
+  body: string;
+  /** Calendar date (user's timezone) the reminder is for. */
+  due_on: ISODate;
+  /** Unique per user: prevents duplicate reminders. */
+  dedupe_key: string;
+  read_at: ISODateTime | null;
+  completed_at: ISODateTime | null;
+  email_status: EmailStatus;
+  created_at: ISODateTime;
+}
+
+export interface BirthdayRule {
+  /** Days before the birthday (0 = on the day). */
+  days_before: number;
+  kind: Extract<NotificationType, 'upcoming_birthday' | 'gift_preparation' | 'birthday_today'>;
+}
+
+export interface ReminderPreferences {
+  user_id: string;
+  in_app_enabled: boolean;
+  email_enabled: boolean;
+  notify_checkins: boolean;
+  notify_birthdays: boolean;
+  notify_gifts: boolean;
+  /** Days before a next check-in date when a contact counts as "due soon". */
+  due_soon_window_days: number;
+  checkin_defaults: Record<RelationshipType, number>;
+  birthday_schedules: Record<RelationshipType, BirthdayRule[]>;
+  updated_at: ISODateTime;
+}

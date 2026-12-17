@@ -1,0 +1,74 @@
+# Reminder logic
+
+Source: `src/utils/checkins.ts`, `src/utils/birthdays.ts`, `src/utils/reminders.ts`.
+Tests: `src/utils/reminders.test.ts`.
+
+## Dates and timezones
+
+- Reminder math uses **calendar dates** (`YYYY-MM-DD`), never timestamps, so daylight-saving changes and server timezones cannot shift results by a day.
+- "Today" is the user's local date: `todayInTimeZone(profile.timezone)`. A user in Asia/Kolkata gets tomorrow's reminders at their midnight, not at UTC midnight.
+
+## Check-ins
+
+```
+next_check_in = last_contacted_at + checkin_interval_days
+days_until    = next_check_in − today
+
+days_until < 0                → Overdue
+0 ≤ days_until ≤ due_soon     → Due soon   (due_soon window default 3 days)
+otherwise                     → On track
+never contacted               → due today
+```
+
+Default intervals: close friend 14, family 30, friend 30, colleague 60, acquaintance 90 days.
+Changing the default only affects new contacts; each contact keeps its own interval.
+
+Logging an interaction sets `last_contacted_at = max(current, occurred_on)`, so
+back-filling an older call never makes someone look more overdue.
+
+## Birthdays
+
+- Stored as month + day, with optional `birth_year`. Age is shown only when the year is known.
+- Next occurrence: this year's date if it is today or later, otherwise next year's.
+- **29 February** is observed on **28 February** in non-leap years.
+
+Default schedules (days before → reminder type):
+
+| Relationship | 7 | 1 | 0 |
+|---|---|---|---|
+| Close friend (best friends) | Upcoming birthday | Gift preparation | Birthday today |
+| Family | Upcoming birthday | Gift preparation | Birthday today |
+| Friend | – | Upcoming birthday | Birthday today |
+| Colleague | – | – | Birthday today |
+| Acquaintance | – | – | Birthday today |
+
+Schedules are editable in Settings per relationship type.
+
+## Reminder types
+
+| Type | When |
+|---|---|
+| `checkin_overdue` | Contact's status is Overdue |
+| `upcoming_birthday` | A schedule rule of that type matches days remaining |
+| `gift_preparation` | A schedule rule of that type matches; body mentions unpurchased gift ideas |
+| `birthday_today` | Birthday is today |
+
+Preferences: `notify_checkins`, `notify_birthdays` (upcoming + today), `notify_gifts`.
+`in_app_enabled` controls in-app notifications; `email_enabled` controls email only.
+
+## Duplicate prevention
+
+Each candidate has a `dedupe_key`:
+
+- Check-in: `checkin_overdue:<contact>:<missed next_check_in date>` – one reminder per missed cycle, not one per day.
+- Birthday: `<type>:<contact>:<birthday date>-d<days_before>` – one per rule per year.
+
+The store inserts only unseen keys. In the database this becomes a unique index on
+`(user_id, dedupe_key)` with `insert … on conflict do nothing`, so re-running the
+scheduled job is always safe.
+
+## Email status
+
+`not_requested` · `pending` (queued) · `sent` · `failed` · `skipped` (email off).
+Phase 1 only sets `pending` / `skipped`. Phase 8's Edge Function sends through Resend,
+and only when `EMAIL_SENDING_ENABLED=true` and the Resend key is configured.

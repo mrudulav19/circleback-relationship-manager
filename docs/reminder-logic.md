@@ -82,6 +82,8 @@ so the app's refresh and the scheduled job can run any number of times, even at 
 
 ## Email status
 
-`not_requested` · `pending` (queued) · `sent` · `failed` · `skipped` (email off).
-Generation sets `pending` (email on) or `skipped` (email off). Phase 8's Edge Function sends through Resend,
-and only when `EMAIL_SENDING_ENABLED=true` and the Resend key is configured.
+`not_requested` · `pending` (queued) · `sent` · `failed` · `skipped` (not emailed, reason in `email_error`).
+Generation sets `pending` (email on) or `skipped` (email off). The hourly `send-reminders` Edge Function
+sends each user one daily digest through Resend at their local email hour, and only when
+`EMAIL_SENDING_ENABLED=true` and the Resend key is configured. Just before sending it re-checks the
+preferences, so turning email off stops emails already queued. See [email-reminders.md](email-reminders.md).

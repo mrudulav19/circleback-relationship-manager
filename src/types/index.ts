@@ -120,9 +120,13 @@ export interface AppNotification {
   email_status: EmailStatus;
   /** Shown in the app. False when created only for email (in-app notifications were off). */
   in_app: boolean;
-  /** Set by the server-side email worker only. */
+  /** Set by the scheduled send-reminders function only. */
   email_sent_at?: ISODateTime | null;
+  /** Why an email failed or was not sent (server-only). */
   email_error?: string | null;
+  email_attempts?: number;
+  /** Resend id of the digest that carried this reminder. */
+  email_message_id?: string | null;
   created_at: ISODateTime;
 }
 
@@ -141,6 +145,10 @@ export interface ReminderPreferences {
   notify_gifts: boolean;
   /** Days before a next check-in date when a contact counts as "due soon". */
   due_soon_window_days: number;
+  /** Local hour (0–23, profile timezone) from which the daily reminder email may be sent. */
+  email_hour: number;
+  /** Local date of the last daily email (server-only). */
+  email_last_sent_on?: ISODate | null;
   checkin_defaults: Record<RelationshipType, number>;
   birthday_schedules: Record<RelationshipType, BirthdayRule[]>;
   updated_at: ISODateTime;

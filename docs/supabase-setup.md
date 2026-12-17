@@ -91,6 +91,12 @@ npm run dev
 
 Sign up, confirm the email, sign in. New accounts start empty (no demo people).
 
+### 6. Scheduled reminders and email (optional)
+
+To create reminders while the app is closed and send the daily email through Resend, deploy the
+`send-reminders` function and configure the hourly job: see
+[Scheduled reminders and email](email-reminders.md). Email stays off until you enable it.
+
 ## Option B: fully local stack (Docker)
 
 Needs Docker Desktop (or any Docker engine).

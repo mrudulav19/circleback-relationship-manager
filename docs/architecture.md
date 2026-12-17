@@ -9,7 +9,7 @@
 │               │               │   HTTPS    │ Postgres + Row Level Security│
 │               ▼               │ ─────────► │  profiles, contacts, …       │
 │        services/DataStore     │            │ Edge Function: send-reminders│
-│        ├─ localStore (demo)   │            │   ▲ pg_cron, daily/hourly    │
+│        ├─ localStore (demo)   │            │   ▲ pg_cron + pg_net, hourly │
 │        └─ supabaseStore       │            │   └─► Resend (email)         │
 │ utils/ reminder engine (pure) │            └──────────────────────────────┘
 └───────────────────────────────┘
@@ -42,7 +42,7 @@ falling back if Supabase mode is misconfigured.
 - Column-level grants: users can only change contact fields (never `user_id` or timestamps) on contacts, `display_name`/`timezone` on profiles and
   `read_at`/`completed_at` on notifications. Email delivery status is server-only.
 - Notifications are created only by the database (`refresh_my_notifications()` for the signed-in user,
-  `generate_notifications()` for the Phase 8 scheduler); clients cannot insert, rewrite or delete them.
+  `generate_notifications()` for the hourly scheduler); clients cannot insert, rewrite or delete them.
   Realtime pushes changes to the user's own rows so the unread badge stays live.
 - Signup bootstrap (profile + preferences) runs in a `security definer` trigger on `auth.users`.
 
@@ -59,9 +59,20 @@ falling back if Supabase mode is misconfigured.
 
 `src/utils/reminders.ts` takes contacts, gifts, preferences and a calendar date and
 returns reminder candidates with dedupe keys. The demo store uses it. In Supabase mode the same
-rules run in Postgres (`notification_candidates()`), so the app's refresh and the Phase 8 scheduled
+rules run in Postgres (`notification_candidates()`), so the app's refresh and the hourly scheduled
 Edge Function create identical reminders; an integration test checks both produce the same
 types, text and keys. See [notifications.md](notifications.md).
+
+## Scheduled reminders and email
+
+Reminders must also arrive when nobody has the app open. pg_cron runs `invoke_send_reminders()` every
+hour (minute 5); it reads the function URL and a shared `CRON_SECRET` from Supabase Vault and calls the
+`send-reminders` Edge Function through pg_net. The function generates reminders for every user, then
+sends each user at most one daily digest through Resend at their chosen local hour, claiming rows so
+overlapping runs never send twice. Email stays off (dry run) until `EMAIL_SENDING_ENABLED=true`.
+The function's logic is plain TypeScript with injected database and mailer, so the same code runs in
+the Edge Runtime, in unit tests with fakes and in an integration test against a real database.
+See [email-reminders.md](email-reminders.md).
 
 ## Routes
 

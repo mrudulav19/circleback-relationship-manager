@@ -10,7 +10,7 @@ import { dataStore } from '@/services';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Select, TextInput, Toggle } from '@/components/ui/Field';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { contactsOnDefault, DEFAULT_CHECKIN_INTERVALS } from '@/utils/checkins';
+import { contactsOnDefault, DEFAULT_CHECKIN_INTERVALS, DEFAULT_EMAIL_HOUR } from '@/utils/checkins';
 import {
   DEFAULT_BIRTHDAY_SCHEDULES,
   MAX_BIRTHDAY_DAYS_BEFORE,
@@ -28,6 +28,12 @@ function timezones(): string[] {
   } catch {
     return ['UTC'];
   }
+}
+
+const HOURS = Array.from({ length: 24 }, (_, h) => h);
+/** "8:00 AM" (or "08:00" where the locale uses a 24-hour clock). */
+function hourLabel(h: number): string {
+  return new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
 function SavedNote({ show }: { show: boolean }) {
@@ -118,6 +124,18 @@ export function SettingsPage() {
         <div className="divide-y divide-cream-200">
           <Toggle label="In-app notifications" description="Reminders in your notification centre." checked={prefs.in_app_enabled} onChange={toggle('in_app_enabled')} />
           <Toggle label="Email reminders" description="A daily email when something needs your attention. In-app reminders continue either way." checked={prefs.email_enabled} onChange={toggle('email_enabled')} />
+          <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <span>
+              <label htmlFor="email_hour" className={`block font-medium ${prefs.email_enabled ? 'text-ink-900' : 'text-ink-400'}`}>Email time</label>
+              <span className="block text-sm text-ink-500">Your daily email goes out from this hour, in {profile.timezone.replace(/_/g, ' ')}.</span>
+            </span>
+            <select id="email_hour" name="email_hour" disabled={!prefs.email_enabled} value={prefs.email_hour ?? DEFAULT_EMAIL_HOUR}
+              onChange={(e) => updatePreferences({ email_hour: Number(e.target.value) })}
+              className="field w-auto min-w-36 appearance-none bg-[length:16px] bg-[right_0.9rem_center] bg-no-repeat pr-10 disabled:opacity-50"
+              style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2377708a' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")" }}>
+              {HOURS.map((h) => <option key={h} value={h}>{hourLabel(h)}</option>)}
+            </select>
+          </div>
         </div>
         <p className="mt-4 mb-1 text-xs font-medium tracking-wide text-ink-400 uppercase">Remind me about</p>
         <div className="divide-y divide-cream-200">
@@ -125,7 +143,11 @@ export function SettingsPage() {
           <Toggle label="Birthdays" description="Upcoming birthdays and birthday-today reminders." checked={prefs.notify_birthdays} onChange={toggle('notify_birthdays')} />
           <Toggle label={NOTIFICATION_LABELS.gift_preparation} checked={prefs.notify_gifts} onChange={toggle('notify_gifts')} />
         </div>
-        <p className="mt-4 rounded-xl bg-cream-200/60 px-3 py-2 text-xs text-ink-500">Email delivery is not active yet: it arrives with scheduled reminders in Phase 8. Until then emails are shown as "queued".</p>
+        <p className="mt-4 rounded-xl bg-cream-200/60 px-3 py-2 text-xs text-ink-500">
+          {dataStore.mode === 'supabase'
+            ? 'Reminders are checked every hour on the server, so they arrive even when CircleBack is closed. Each reminder shows whether its email was queued, sent or skipped.'
+            : 'Demo mode keeps everything in this browser and never sends email. Emails need VITE_DATA_MODE=supabase and the send-reminders function.'}
+        </p>
       </Card>
 
       <Card>

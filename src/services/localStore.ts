@@ -2,7 +2,7 @@ import type {
   AppNotification, Contact, ContactInput, GiftIdea, GiftInput, Interaction, InteractionInput, Profile, ReminderPreferences,
 } from '@/types';
 import { uid } from '@/lib/id';
-import { DEFAULT_CHECKIN_INTERVALS, DEFAULT_DUE_SOON_WINDOW, deriveLastContacted, nextCheckInDate } from '@/utils/checkins';
+import { DEFAULT_CHECKIN_INTERVALS, DEFAULT_DUE_SOON_WINDOW, DEFAULT_EMAIL_HOUR, deriveLastContacted, nextCheckInDate } from '@/utils/checkins';
 import { normalizeInteractionInput, validateInteraction } from '@/utils/interactions';
 import { DEFAULT_BIRTHDAY_SCHEDULES, validateBirthdaySchedules } from '@/utils/birthdays';
 import { assertValidContact, normalizeContactInput, normalizeContactPatch } from '@/utils/contacts';
@@ -55,6 +55,7 @@ function defaultPrefs(userId: string): ReminderPreferences {
     notify_birthdays: true,
     notify_gifts: true,
     due_soon_window_days: DEFAULT_DUE_SOON_WINDOW,
+    email_hour: DEFAULT_EMAIL_HOUR,
     checkin_defaults: { ...DEFAULT_CHECKIN_INTERVALS },
     birthday_schedules: structuredClone(DEFAULT_BIRTHDAY_SCHEDULES),
     updated_at: new Date().toISOString(),
@@ -86,6 +87,8 @@ function load(userId: string): UserDB {
   for (const g of db.gifts) {
     if (g.purchased_on === undefined || g.given_on === undefined) Object.assign(g, applyStatusDates(g, g.updated_at.slice(0, 10)));
   }
+  // Demo data saved before Phase 8 has no email hour.
+  db.prefs.email_hour ??= DEFAULT_EMAIL_HOUR;
   return db;
 }
 function save(userId: string, db: UserDB) {

@@ -8,11 +8,11 @@ export const NOTIFICATION_ICONS: Record<NotificationType, { icon: LucideIcon; cl
   birthday_today: { icon: PartyPopper, cls: 'bg-sage-50 text-sage-600' },
 };
 
-/** Email delivery as recorded on the reminder (sent by the Phase 8 scheduled function). */
+/** Email delivery as recorded on the reminder by the scheduled send-reminders function. */
 export const EMAIL_LABELS: Record<EmailStatus, string> = {
   not_requested: 'In-app only',
   pending: 'Email queued',
   sent: 'Email sent',
   failed: 'Email failed',
-  skipped: 'Email off',
+  skipped: 'Not emailed',
 };

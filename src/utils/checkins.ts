@@ -10,6 +10,8 @@ export const DEFAULT_CHECKIN_INTERVALS: Record<RelationshipType, number> = {
 };
 
 export const DEFAULT_DUE_SOON_WINDOW = 3;
+/** Local hour from which the daily reminder email may go out (reminder_preferences.email_hour). */
+export const DEFAULT_EMAIL_HOUR = 8;
 
 export interface CheckInInfo {
   /** null when the contact has never been contacted – they are due now. */

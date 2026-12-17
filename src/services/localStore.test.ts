@@ -70,6 +70,16 @@ describe('localStore relationship tracking', () => {
     expect(updated.last_contacted_manual).toBe(addDays(TODAY, -60));
   });
 
+  it('keeps an email hour (default 8:00), also for demo data saved before it existed', async () => {
+    expect((await localStore.getPreferences(uid)).email_hour).toBe(8);
+    expect((await localStore.updatePreferences(uid, { email_hour: 18 })).email_hour).toBe(18);
+    const key = Object.keys(Object.fromEntries((globalThis.localStorage as unknown as { m: Map<string, string> }).m)).find((k) => k.includes(uid))!;
+    const saved = JSON.parse(localStorage.getItem(key)!);
+    delete saved.prefs.email_hour;
+    localStorage.setItem(key, JSON.stringify(saved));
+    expect((await localStore.getPreferences(uid)).email_hour).toBe(8);
+  });
+
   it('rejects future interactions', async () => {
     const c = await localStore.createContact(uid, person());
     await expect(localStore.logInteraction(uid, { contact_id: c.id, type: 'call', occurred_on: addDays(TODAY, 5), notes: '' }))

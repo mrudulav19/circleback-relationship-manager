@@ -487,6 +487,13 @@
     // },
   },
 
+  // Edge Functions. send-reminders is called by pg_cron with its own CRON_SECRET, not a user JWT.
+  "functions": {
+    "send-reminders": {
+      "verify_jwt": false
+    }
+  },
+
   "analytics": {
     "enabled": true,
     "port": 54327,

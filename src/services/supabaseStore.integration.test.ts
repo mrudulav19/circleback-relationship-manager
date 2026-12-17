@@ -10,7 +10,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { ContactInput, ReminderPreferences } from '@/types';
-import { addDays } from '@/utils/dates';
+import { DEFAULT_BIRTHDAY_SCHEDULES, upcomingBirthdays } from '@/utils/birthdays';
+import { addDays, parseISODate, todayInTimeZone } from '@/utils/dates';
 import { generateReminders } from '@/utils/reminders';
 import type { DataStore, Session } from './dataStore';
 import { createSupabaseStore } from './supabaseStore';
@@ -21,8 +22,11 @@ declare const process: { env: Record<string, string | undefined> };
 const url = process.env.SUPABASE_TEST_URL;
 const key = process.env.SUPABASE_TEST_KEY ?? '';
 
-function newStore(): DataStore {
-  const client = createClient(url!, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+function newClient() {
+  return createClient(url!, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+}
+
+function newStore(client = newClient()): DataStore {
   return createSupabaseStore(url!, key, client);
 }
 
@@ -34,8 +38,10 @@ const contact = (over: Partial<ContactInput> = {}): ContactInput => ({
 });
 
 describe.skipIf(!url)('supabaseStore (integration)', () => {
-  const alice = newStore();
-  const bob = newStore();
+  const aliceClient = newClient();
+  const bobClient = newClient();
+  const alice = newStore(aliceClient);
+  const bob = newStore(bobClient);
   let a: Session;
   let b: Session;
   const stamp = Date.now();
@@ -202,5 +208,58 @@ describe.skipIf(!url)('supabaseStore (integration)', () => {
     await expect(alice.updatePreferences(a.user_id, {
       checkin_defaults: { family: 0, close_friend: 14, friend: 30, colleague: 60, acquaintance: 90 },
     })).rejects.toThrow('Check-in intervals must be whole numbers from 1 to 730 days.');
+  });
+
+  it('birthdays: custom schedules are stored in reminder_preferences and validated', async () => {
+    const custom = structuredClone(DEFAULT_BIRTHDAY_SCHEDULES);
+    custom.friend = [{ days_before: 3, kind: 'gift_preparation' }, { days_before: 0, kind: 'birthday_today' }];
+    const saved = await alice.updatePreferences(a.user_id, { birthday_schedules: custom });
+    expect(saved.birthday_schedules.friend).toEqual(custom.friend);
+    expect((await alice.getPreferences(a.user_id)).birthday_schedules.friend).toEqual(custom.friend);
+    await expect(alice.updatePreferences(a.user_id, {
+      birthday_schedules: { ...custom, friend: [{ days_before: 2, kind: 'birthday_today' }] },
+    })).rejects.toThrow('The on-the-day reminder is "Birthday today".');
+  });
+
+  it('birthdays: the database and the app agree on dates, days remaining and due reminders (Asia/Kolkata)', async () => {
+    const local = todayInTimeZone('Asia/Kolkata');
+    const md = (days: number) => {
+      const { month, day } = parseISODate(addDays(local, days));
+      return { birthday_month: month, birthday_day: day };
+    };
+    await alice.createContact(a.user_id, contact({ full_name: 'Bday Today', relationship_type: 'acquaintance', ...md(0) }));
+    await alice.createContact(a.user_id, contact({ full_name: 'Bday Tomorrow', relationship_type: 'close_friend', ...md(1), birth_year: 1990 }));
+    await alice.createContact(a.user_id, contact({ full_name: 'Bday In Five', relationship_type: 'family', ...md(5) }));
+    await alice.createContact(a.user_id, contact({ full_name: 'Bday In Seven', relationship_type: 'close_friend', ...md(7) }));
+    await alice.createContact(a.user_id, contact({ full_name: 'Bday Leap', relationship_type: 'friend', birthday_month: 2, birthday_day: 29 }));
+
+    const [contacts, prefs] = await Promise.all([alice.listContacts(a.user_id), alice.getPreferences(a.user_id)]);
+
+    const { data: rows, error } = await aliceClient.rpc('upcoming_birthdays', { p_within_days: 365 });
+    expect(error).toBeNull();
+    const fromDb = (rows as { contact_id: string; next_birthday: string; days_until: number; turning: number | null }[])
+      .map((r) => [r.contact_id, r.next_birthday, r.days_until, r.turning]).sort();
+    const fromApp = upcomingBirthdays(contacts, local, 365)
+      .map((u) => [u.contact.id, u.date, u.daysUntil, u.turning]).sort();
+    expect(fromDb).toEqual(fromApp);
+
+    const { data: due, error: dueError } = await aliceClient.rpc('birthday_reminders_due');
+    expect(dueError).toBeNull();
+    const dbKeys = (due as { dedupe_key: string }[]).map((r) => r.dedupe_key).sort();
+    const appKeys = generateReminders(contacts, [], prefs, local)
+      .filter((r) => r.type !== 'checkin_overdue').map((r) => r.dedupe_key).sort();
+    expect(dbKeys).toEqual(appKeys);
+    expect(dbKeys.some((k) => k.startsWith('birthday_today:'))).toBe(true); // scenario 4
+    expect(dbKeys.some((k) => k.startsWith('gift_preparation:'))).toBe(true); // scenario 3
+    expect(dbKeys.filter((k) => k.startsWith('upcoming_birthday:')).length).toBeGreaterThanOrEqual(2); // scenario 2 + caught-up 5-day
+  });
+
+  it('birthdays: Bob gets none of Alice\'s birthdays or reminders', async () => {
+    const { data: rows } = await bobClient.rpc('upcoming_birthdays', { p_within_days: 365 });
+    const { data: due } = await bobClient.rpc('birthday_reminders_due');
+    const aliceIds = new Set((await alice.listContacts(a.user_id)).map((c) => c.id));
+    expect(aliceIds.size).toBeGreaterThan(0);
+    expect((rows as { contact_id: string }[]).filter((r) => aliceIds.has(r.contact_id))).toEqual([]);
+    expect((due as { contact_id: string; user_id: string }[]).filter((r) => aliceIds.has(r.contact_id) || r.user_id === a.user_id)).toEqual([]);
   });
 });

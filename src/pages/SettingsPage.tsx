@@ -1,5 +1,6 @@
 import { Plus, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import type { BirthdayRule, RelationshipType, ReminderPreferences } from '@/types';
 import { RELATIONSHIP_TYPES } from '@/types';
 import { useAppData } from '@/hooks/useAppData';
@@ -10,7 +11,14 @@ import { Card, CardHeader } from '@/components/ui/Card';
 import { Select, TextInput, Toggle } from '@/components/ui/Field';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { contactsOnDefault, DEFAULT_CHECKIN_INTERVALS } from '@/utils/checkins';
-import { DEFAULT_BIRTHDAY_SCHEDULES } from '@/utils/birthdays';
+import {
+  DEFAULT_BIRTHDAY_SCHEDULES,
+  MAX_BIRTHDAY_DAYS_BEFORE,
+  MAX_BIRTHDAY_RULES,
+  ruleKindFor,
+  sortRules,
+  validateBirthdaySchedules,
+} from '@/utils/birthdays';
 import { NOTIFICATION_LABELS, RELATIONSHIP_LABELS } from '@/utils/labels';
 import { todayInTimeZone, formatDate } from '@/utils/dates';
 
@@ -40,6 +48,12 @@ export function SettingsPage() {
   const { profile, prefs, contacts, updateProfile, updatePreferences, applyCheckinInterval } = useAppData();
   const { session, signOut } = useAuth();
   const zones = useMemo(timezones, []);
+  const { hash } = useLocation();
+  const ready = !!profile && !!prefs;
+  useEffect(() => {
+    // Links such as /settings#birthday-schedules jump to that section.
+    if (ready && hash) document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: 'smooth' });
+  }, [ready, hash]);
 
   const [name, setName] = useState(profile?.display_name ?? '');
   const [tz, setTz] = useState(profile?.timezone ?? 'UTC');
@@ -64,7 +78,21 @@ export function SettingsPage() {
     (v: boolean) => updatePreferences({ [key]: v });
 
   const setRule = (rel: RelationshipType, idx: number, patch: Partial<BirthdayRule>) =>
-    setSchedules((s) => ({ ...s, [rel]: s[rel].map((r, i) => (i === idx ? { ...r, ...patch } : r)) }));
+    setSchedules((s) => ({
+      ...s,
+      [rel]: s[rel].map((r, i) => {
+        if (i !== idx) return r;
+        const next = { ...r, ...patch };
+        return { ...next, kind: ruleKindFor(next.days_before, next.kind) };
+      }),
+    }));
+  const addRule = (rel: RelationshipType) =>
+    setSchedules((s) => {
+      const used = new Set(s[rel].map((r) => r.days_before));
+      const day = [7, 3, 1, 14, 0, 2, 5, 10, 21, 30].find((d) => !used.has(d)) ?? 0;
+      return { ...s, [rel]: [...s[rel], { days_before: day, kind: ruleKindFor(day, 'upcoming_birthday') }] };
+    });
+  const scheduleError = validateBirthdaySchedules(schedules);
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -119,41 +147,56 @@ export function SettingsPage() {
           </label>
         )}
 
-        <h3 className="mt-8 mb-1 font-sans text-sm font-semibold text-ink-700">Birthday reminder schedules</h3>
-        <p className="mb-4 text-sm text-ink-500">When to be reminded before each birthday.</p>
+        <h3 id="birthday-schedules" className="mt-8 mb-1 scroll-mt-24 font-sans text-sm font-semibold text-ink-700">Birthday reminder schedules</h3>
+        <p className="mb-4 text-sm text-ink-500">
+          When to be reminded before each birthday, by relationship. Up to {MAX_BIRTHDAY_RULES} reminders each, from 0 to {MAX_BIRTHDAY_DAYS_BEFORE} days before.
+          If a reminder day is missed, it shows on the next day you open CircleBack.
+        </p>
         <div className="space-y-4">
           {RELATIONSHIP_TYPES.map((r) => (
-            <div key={r} className="rounded-2xl bg-cream-50 p-4 ring-1 ring-cream-300/60">
-              <p className="mb-2 text-sm font-medium">{RELATIONSHIP_LABELS[r]}</p>
+            <div key={r} className="rounded-2xl bg-cream-50 p-4 ring-1 ring-cream-300/60" data-testid={`schedule-${r}`}>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <p className="text-sm font-medium">{RELATIONSHIP_LABELS[r]}</p>
+                <button type="button" className="text-xs text-ink-400 hover:text-lavender-600 hover:underline"
+                  onClick={() => setSchedules((s) => ({ ...s, [r]: structuredClone(DEFAULT_BIRTHDAY_SCHEDULES[r]) }))}>
+                  Use default
+                </button>
+              </div>
               <div className="space-y-2">
+                {schedules[r].length === 0 && <p className="text-sm text-ink-400">No birthday reminders for this group.</p>}
                 {schedules[r].map((rule, idx) => (
                   <div key={idx} className="flex items-center gap-2">
-                    <input type="number" min={0} max={60} aria-label="Days before" className="field w-20 py-1.5" value={rule.days_before}
-                      onChange={(e) => setRule(r, idx, { days_before: Math.min(60, Math.max(0, Number(e.target.value) || 0)) })} />
-                    <span className="text-sm text-ink-500">days before →</span>
-                    <select aria-label="Reminder type" className="field flex-1 py-1.5" value={rule.kind} onChange={(e) => setRule(r, idx, { kind: e.target.value as BirthdayRule['kind'] })}>
-                      <option value="upcoming_birthday">{NOTIFICATION_LABELS.upcoming_birthday}</option>
-                      <option value="gift_preparation">{NOTIFICATION_LABELS.gift_preparation}</option>
-                      <option value="birthday_today">{NOTIFICATION_LABELS.birthday_today}</option>
-                    </select>
-                    <button className="rounded-lg p-1.5 text-ink-400 hover:bg-rose-50 hover:text-rose-700" aria-label="Remove reminder"
+                    <input type="number" min={0} max={MAX_BIRTHDAY_DAYS_BEFORE} aria-label={`${RELATIONSHIP_LABELS[r]} reminder ${idx + 1}: days before`} className="field w-20 py-1.5" value={rule.days_before}
+                      onChange={(e) => setRule(r, idx, { days_before: Math.min(MAX_BIRTHDAY_DAYS_BEFORE, Math.max(0, Math.round(Number(e.target.value)) || 0)) })} />
+                    <span className="text-sm whitespace-nowrap text-ink-500">{rule.days_before === 0 ? 'on the day' : rule.days_before === 1 ? 'day before' : 'days before'} →</span>
+                    {rule.days_before === 0 ? (
+                      <span className="field flex-1 bg-cream-100 py-1.5 text-ink-500">{NOTIFICATION_LABELS.birthday_today}</span>
+                    ) : (
+                      <select aria-label={`${RELATIONSHIP_LABELS[r]} reminder ${idx + 1}: type`} className="field flex-1 py-1.5" value={rule.kind} onChange={(e) => setRule(r, idx, { kind: e.target.value as BirthdayRule['kind'] })}>
+                        <option value="upcoming_birthday">{NOTIFICATION_LABELS.upcoming_birthday}</option>
+                        <option value="gift_preparation">{NOTIFICATION_LABELS.gift_preparation}</option>
+                      </select>
+                    )}
+                    <button type="button" className="rounded-lg p-1.5 text-ink-400 hover:bg-rose-50 hover:text-rose-700" aria-label="Remove reminder"
                       onClick={() => setSchedules((s) => ({ ...s, [r]: s[r].filter((_, i) => i !== idx) }))}><X size={15} /></button>
                   </div>
                 ))}
               </div>
-              <button className="mt-2 inline-flex items-center gap-1 text-sm text-lavender-600 hover:underline"
-                onClick={() => setSchedules((s) => ({ ...s, [r]: [...s[r], { days_before: 3, kind: 'upcoming_birthday' }] }))}>
-                <Plus size={14} /> Add reminder
-              </button>
+              {schedules[r].length < MAX_BIRTHDAY_RULES && (
+                <button type="button" className="mt-2 inline-flex items-center gap-1 text-sm text-lavender-600 hover:underline" onClick={() => addRule(r)}>
+                  <Plus size={14} /> Add reminder
+                </button>
+              )}
             </div>
           ))}
         </div>
+        {scheduleError && <p className="mt-3 text-sm text-rose-700" role="alert">{scheduleError}</p>}
         {rhythmError && <p className="mt-4 text-sm text-rose-700" role="alert">{rhythmError}</p>}
         <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
           {rhythmNote && rhythmSaved ? <span className="text-sm text-sage-600">{rhythmNote}</span> : <SavedNote show={rhythmSaved} />}
           <Button variant="ghost" onClick={() => { setIntervals(DEFAULT_CHECKIN_INTERVALS); setSchedules(structuredClone(DEFAULT_BIRTHDAY_SCHEDULES)); setWindow(3); }}>Reset to defaults</Button>
-          <Button disabled={savingRhythm} onClick={async () => {
-            const cleaned = Object.fromEntries(RELATIONSHIP_TYPES.map((r) => [r, [...schedules[r]].sort((a, b) => b.days_before - a.days_before)])) as Record<RelationshipType, BirthdayRule[]>;
+          <Button disabled={savingRhythm || !!scheduleError} onClick={async () => {
+            const cleaned = Object.fromEntries(RELATIONSHIP_TYPES.map((r) => [r, sortRules(schedules[r])])) as Record<RelationshipType, BirthdayRule[]>;
             setSchedules(cleaned);
             setSavingRhythm(true);
             setRhythmError(null);

@@ -4,7 +4,7 @@ import type {
 import { uid } from '@/lib/id';
 import { DEFAULT_CHECKIN_INTERVALS, DEFAULT_DUE_SOON_WINDOW, deriveLastContacted, nextCheckInDate } from '@/utils/checkins';
 import { normalizeInteractionInput, validateInteraction } from '@/utils/interactions';
-import { DEFAULT_BIRTHDAY_SCHEDULES } from '@/utils/birthdays';
+import { DEFAULT_BIRTHDAY_SCHEDULES, validateBirthdaySchedules } from '@/utils/birthdays';
 import { assertValidContact, normalizeContactInput, normalizeContactPatch } from '@/utils/contacts';
 import { addDays, todayInTimeZone } from '@/utils/dates';
 import type { DataStore, Session } from './dataStore';
@@ -204,6 +204,11 @@ export const localStore: DataStore = {
     return delay(load(userId).prefs);
   },
   updatePreferences(userId, patch) {
+    if (patch.birthday_schedules) {
+      // Same rule as the database CHECK constraint.
+      const error = validateBirthdaySchedules(patch.birthday_schedules);
+      if (error) return Promise.reject(new Error(error));
+    }
     return mutate(userId, (db) => {
       db.prefs = { ...db.prefs, ...patch, user_id: userId, updated_at: new Date().toISOString() };
       return db.prefs;

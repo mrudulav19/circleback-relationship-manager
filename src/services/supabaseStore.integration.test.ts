@@ -76,12 +76,14 @@ describe.skipIf(!url)('supabaseStore (integration)', () => {
   it('scenario 1 + 5: overdue contact, then logging a call updates last contact and completes the reminder', async () => {
     const c = await alice.createContact(a.user_id, contact({ full_name: 'Overdue Olivia', last_contacted_at: addDays(today, -35) }));
     const prefs = await alice.getPreferences(a.user_id);
-    const candidates = generateReminders([c], [], prefs, today);
+    // The server uses Alice's own local date (Asia/Kolkata).
+    const candidates = generateReminders([c], [], prefs, todayInTimeZone('Asia/Kolkata'));
     expect(candidates.map((x) => x.type)).toContain('checkin_overdue');
 
-    await alice.syncReminders(a.user_id, candidates, prefs.email_enabled);
-    const again = await alice.syncReminders(a.user_id, candidates, prefs.email_enabled);
+    await alice.refreshNotifications(a.user_id);
+    const again = await alice.refreshNotifications(a.user_id);
     expect(again.filter((n) => n.contact_id === c.id)).toHaveLength(1); // no duplicates
+    expect(again.find((n) => n.contact_id === c.id)).toMatchObject({ title: candidates[0].title, body: candidates[0].body, dedupe_key: candidates[0].dedupe_key });
 
     const { contact: updated } = await alice.logInteraction(a.user_id, { contact_id: c.id, type: 'call', occurred_on: today, notes: 'Caught up' });
     expect(updated.last_contacted_at).toBe(today);
@@ -94,9 +96,42 @@ describe.skipIf(!url)('supabaseStore (integration)', () => {
     const prefs = await alice.getPreferences(a.user_id);
     expect(prefs.email_enabled).toBe(false);
     const c = await alice.createContact(a.user_id, contact({ full_name: 'Quiet Quinn', last_contacted_at: addDays(today, -60) }));
-    const list = await alice.syncReminders(a.user_id, generateReminders([c], [], prefs, today), prefs.email_enabled);
-    expect(list.find((n) => n.contact_id === c.id)?.email_status).toBe('skipped');
+    const list = await alice.refreshNotifications(a.user_id);
+    expect(list.find((n) => n.contact_id === c.id)).toMatchObject({ in_app: true, email_status: 'skipped' });
+    await alice.updatePreferences(a.user_id, { email_enabled: true } as Partial<ReminderPreferences>);
   });
+
+  it('clients cannot create, forge or delete notifications; they can mark them read and done', async () => {
+    const sb = aliceClient;
+    const ins = await sb.from('notifications').insert({ type: 'birthday_today', title: 'Fake', due_on: today, dedupe_key: `fake-${stamp}` });
+    expect(ins.error?.code).toBe('42501');
+    const [n] = await alice.listNotifications(a.user_id);
+    const del = await sb.from('notifications').delete().eq('id', n.id);
+    expect(del.error?.code).toBe('42501');
+    const forge = await sb.from('notifications').update({ title: 'Changed' }).eq('id', n.id);
+    expect(forge.error?.code).toBe('42501');
+    await alice.markNotificationRead(a.user_id, n.id, true);
+    await alice.markNotificationCompleted(a.user_id, n.id, true);
+    const after = (await alice.listNotifications(a.user_id)).find((x) => x.id === n.id)!;
+    expect(after.read_at).toBeTruthy();
+    expect(after.completed_at).toBeTruthy();
+    await alice.markNotificationCompleted(a.user_id, n.id, false);
+    expect((await alice.listNotifications(a.user_id)).find((x) => x.id === n.id)?.completed_at).toBeNull();
+  });
+
+  it('pushes new notifications to a subscribed client (live unread badge)', async () => {
+    let calls = 0;
+    const unsubscribe = alice.subscribeNotifications(a.user_id, () => { calls += 1; });
+    try {
+      await new Promise((r) => setTimeout(r, 3000)); // let the channel join
+      await alice.createContact(a.user_id, contact({ full_name: 'Live Lina', last_contacted_at: addDays(today, -90) }));
+      await alice.refreshNotifications(a.user_id);
+      for (let i = 0; i < 50 && calls === 0; i++) await new Promise((r) => setTimeout(r, 100));
+      expect(calls).toBeGreaterThan(0);
+    } finally {
+      unsubscribe();
+    }
+  }, 20_000);
 
   it('gifts round-trip with numeric prices', async () => {
     const c = await alice.createContact(a.user_id, contact({ full_name: 'Gifted Grace' }));
@@ -319,8 +354,8 @@ describe.skipIf(!url)('supabaseStore (integration)', () => {
       const candidates = generateReminders([c], [idea], prefs, local);
       expect(candidates.map((x) => x.type)).toEqual(['gift_preparation']);
       expect(candidates[0].body).toBe('Birthday tomorrow. 1 gift idea not yet purchased: Pottery class.');
-      const list = await carol.syncReminders(cs.user_id, candidates, prefs.email_enabled);
-      expect(list.find((n) => n.contact_id === c.id)?.completed_at).toBeNull();
+      const list = await carol.refreshNotifications(cs.user_id);
+      expect(list.find((n) => n.contact_id === c.id)).toMatchObject({ completed_at: null, body: candidates[0].body, due_on: local });
 
       await carol.updateGift(cs.user_id, idea.id, { status: 'purchased' });
       const after = (await carol.listNotifications(cs.user_id)).find((n) => n.contact_id === c.id);
@@ -362,4 +397,63 @@ describe.skipIf(!url)('supabaseStore (integration)', () => {
       expect((await carol.listGifts(cs.user_id)).find((x) => x.id === g.id)?.name).toBe('Surprise');
     });
   });
+
+  describe('in-app notifications', () => {
+    const tz = 'Pacific/Auckland';
+    const dana = newStore();
+    let ds: Session;
+    const local = todayInTimeZone(tz);
+    const md = (days: number) => {
+      const { month, day } = parseISODate(addDays(local, days));
+      return { birthday_month: month, birthday_day: day };
+    };
+
+    beforeAll(async () => {
+      const r = await dana.signUp(`dana+${stamp}@example.com`, 'correct-horse-4', 'Dana', tz);
+      if (!r.session) throw new Error('Disable email confirmations for the local test stack');
+      ds = r.session;
+    });
+
+    it('the database creates exactly what the app\'s reminder engine predicts (types, text, keys)', async () => {
+      const gift = (contact_id: string, name: string, status: GiftInput['status']): GiftInput =>
+        ({ contact_id, name, description: '', estimated_price: null, status, notes: '', occasion_date: null });
+      await dana.createContact(ds.user_id, contact({ full_name: 'Overdue Oli', last_contacted_at: addDays(local, -35) }));
+      await dana.createContact(ds.user_id, contact({ full_name: 'Yesterday Yan', last_contacted_at: addDays(local, -31) }));
+      await dana.createContact(ds.user_id, contact({ full_name: 'Never Ned' }));
+      await dana.createContact(ds.user_id, contact({ full_name: 'Week Wren', relationship_type: 'close_friend', last_contacted_at: local, birth_year: 1990, ...md(7) }));
+      await dana.createContact(ds.user_id, contact({ full_name: 'Catch Cleo', relationship_type: 'family', last_contacted_at: local, ...md(4) }));
+      const tess = await dana.createContact(ds.user_id, contact({ full_name: 'Tomorrow Tess', relationship_type: 'close_friend', last_contacted_at: local, ...md(1) }));
+      for (const n of ['Book', 'Mug', 'Tea']) await dana.createGift(ds.user_id, gift(tess.id, n, 'idea'));
+      const fay = await dana.createContact(ds.user_id, contact({ full_name: 'Today Fay', relationship_type: 'friend', last_contacted_at: local, birth_year: 2000, ...md(0) }));
+      await dana.createGift(ds.user_id, gift(fay.id, 'Scarf', 'purchased'));
+      const gus = await dana.createContact(ds.user_id, contact({ full_name: 'Gift Gus', relationship_type: 'family', last_contacted_at: local, ...md(1) }));
+      await dana.createGift(ds.user_id, gift(gus.id, 'Kite', 'purchased'));
+      await dana.createGift(ds.user_id, gift(gus.id, 'Card', 'purchased'));
+
+      const [contacts, gifts, prefs] = await Promise.all([dana.listContacts(ds.user_id), dana.listGifts(ds.user_id), dana.getPreferences(ds.user_id)]);
+      const pick = (x: { type: string; dedupe_key: string; title: string; body: string }) => [x.dedupe_key, x.type, x.title, x.body];
+      const expected = generateReminders(contacts, gifts, prefs, local).map(pick).sort();
+      const fromDb = (await dana.refreshNotifications(ds.user_id)).map(pick).sort();
+      expect(expected).toHaveLength(7);
+      expect(fromDb).toEqual(expected);
+      expect(await dana.refreshNotifications(ds.user_id)).toHaveLength(7); // no duplicates
+    });
+
+    it('stale check-in reminders complete themselves when the last-contact date changes', async () => {
+      const oli = (await dana.listContacts(ds.user_id)).find((c) => c.full_name === 'Overdue Oli')!;
+      await dana.updateContact(ds.user_id, oli.id, { last_contacted_at: local });
+      const n = (await dana.refreshNotifications(ds.user_id)).find((x) => x.contact_id === oli.id)!;
+      expect(n.completed_at).toBeTruthy();
+      expect(n.read_at).toBeTruthy();
+    });
+
+    it('in-app off keeps new reminders out of the list (they are kept for email only)', async () => {
+      await dana.updatePreferences(ds.user_id, { in_app_enabled: false } as Partial<ReminderPreferences>);
+      await dana.createContact(ds.user_id, contact({ full_name: 'Hidden Hal', last_contacted_at: addDays(local, -50) }));
+      const list = await dana.refreshNotifications(ds.user_id);
+      expect(list.some((x) => x.title.includes('Hidden'))).toBe(false);
+      await dana.updatePreferences(ds.user_id, { in_app_enabled: true } as Partial<ReminderPreferences>);
+    });
+  });
 });
+

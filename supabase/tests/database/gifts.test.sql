@@ -100,10 +100,13 @@ select throws_ok($$update public.gift_ideas set user_id = '77777777-7777-7777-77
                  'gifts cannot be handed to another user');
 
 -- ── Completing gift preparation reminders
+-- Notifications are written by the database only (Phase 7): user_id defaults to auth.uid().
+reset role;
 insert into public.notifications (contact_id, type, title, due_on, dedupe_key) values
   ('f0000000-0000-0000-0000-000000000001', 'gift_preparation', 'Get the gift ready', date '2026-03-10',
    'gift_preparation:f0000000-0000-0000-0000-000000000001:2026-03-11-d1'),
   ('f0000000-0000-0000-0000-000000000001', 'checkin_overdue', 'Reach out', date '2026-03-10', 'checkin:f1');
+set local role authenticated;
 
 update public.gift_ideas set occasion_date = date '2026-12-25', status = 'purchased' where name = 'Glaze sampler';
 select is((select completed_at from public.notifications where dedupe_key like 'gift_preparation:%'), null,

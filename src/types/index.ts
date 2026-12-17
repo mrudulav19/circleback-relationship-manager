@@ -118,6 +118,8 @@ export interface AppNotification {
   read_at: ISODateTime | null;
   completed_at: ISODateTime | null;
   email_status: EmailStatus;
+  /** Shown in the app. False when created only for email (in-app notifications were off). */
+  in_app: boolean;
   /** Set by the server-side email worker only. */
   email_sent_at?: ISODateTime | null;
   email_error?: string | null;

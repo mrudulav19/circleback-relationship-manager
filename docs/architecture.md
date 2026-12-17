@@ -41,6 +41,9 @@ falling back if Supabase mode is misconfigured.
 - Composite foreign keys `(contact_id, user_id) → contacts (id, user_id)` stop cross-account links.
 - Column-level grants: users can only change contact fields (never `user_id` or timestamps) on contacts, `display_name`/`timezone` on profiles and
   `read_at`/`completed_at` on notifications. Email delivery status is server-only.
+- Notifications are created only by the database (`refresh_my_notifications()` for the signed-in user,
+  `generate_notifications()` for the Phase 8 scheduler); clients cannot insert, rewrite or delete them.
+  Realtime pushes changes to the user's own rows so the unread badge stays live.
 - Signup bootstrap (profile + preferences) runs in a `security definer` trigger on `auth.users`.
 
 ## Auth flows
@@ -55,9 +58,10 @@ falling back if Supabase mode is misconfigured.
 ## Why the reminder engine is pure
 
 `src/utils/reminders.ts` takes contacts, gifts, preferences and a calendar date and
-returns reminder candidates with dedupe keys. The browser uses it now; the scheduled
-Edge Function will run the same rules (ported to Deno) so in-app and email reminders
-always agree.
+returns reminder candidates with dedupe keys. The demo store uses it. In Supabase mode the same
+rules run in Postgres (`notification_candidates()`), so the app's refresh and the Phase 8 scheduled
+Edge Function create identical reminders; an integration test checks both produce the same
+types, text and keys. See [notifications.md](notifications.md).
 
 ## Routes
 

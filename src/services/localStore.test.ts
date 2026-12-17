@@ -129,12 +129,12 @@ describe('localStore gift planner', () => {
     const prefs = await localStore.getPreferences(uid);
     const candidates = generateReminders([c], [g], prefs, TODAY);
     expect(candidates.map((x) => x.type)).toEqual(['gift_preparation']);
-    let list = await localStore.syncReminders(uid, candidates, true);
-    expect(list.find((x) => x.type === 'gift_preparation')?.completed_at).toBeNull();
+    let list = await localStore.refreshNotifications(uid);
+    expect(list.find((x) => x.contact_id === c.id && x.type === 'gift_preparation')?.completed_at).toBeNull();
 
     await localStore.updateGift(uid, g.id, { status: 'purchased' });
     list = await localStore.listNotifications(uid);
-    const n = list.find((x) => x.type === 'gift_preparation')!;
+    const n = list.find((x) => x.contact_id === c.id && x.type === 'gift_preparation')!;
     expect(n.completed_at).not.toBeNull();
     expect(n.read_at).not.toBeNull();
   });
@@ -142,10 +142,63 @@ describe('localStore gift planner', () => {
   it('a gift for another occasion does not complete the birthday reminder', async () => {
     const c = await localStore.createContact(uid, person({ relationship_type: 'close_friend', ...md(1) }));
     const prefs = await localStore.getPreferences(uid);
-    await localStore.syncReminders(uid, generateReminders([c], [], prefs, TODAY), true);
+    expect(generateReminders([c], [], prefs, TODAY)).toHaveLength(1);
+    await localStore.refreshNotifications(uid);
     await localStore.createGift(uid, giftFor(c.id, { status: 'purchased', occasion_date: addDays(TODAY, 40) }));
-    expect((await localStore.listNotifications(uid))[0].completed_at).toBeNull();
+    expect((await localStore.listNotifications(uid)).find((n) => n.contact_id === c.id)?.completed_at).toBeNull();
     await localStore.createGift(uid, giftFor(c.id, { status: 'purchased', occasion_date: addDays(TODAY, 1) }));
-    expect((await localStore.listNotifications(uid))[0].completed_at).not.toBeNull();
+    expect((await localStore.listNotifications(uid)).find((n) => n.contact_id === c.id)?.completed_at).not.toBeNull();
   });
 });
+
+describe('localStore in-app notifications (mirrors generate_notifications)', () => {
+  let uid = '';
+  beforeEach(async () => {
+    (globalThis.localStorage as unknown as MemoryStorage).clear();
+    const { session } = await localStore.signUp(`n${Math.random()}@example.com`, 'password-123', 'N', 'UTC');
+    uid = session!.user_id;
+    // Start from an empty address book (demo accounts are seeded with sample people).
+    for (const c of await localStore.listContacts(uid)) await localStore.deleteContact(uid, c.id);
+  });
+
+  it('creates each reminder once, however often it refreshes', async () => {
+    await localStore.createContact(uid, person({ last_contacted_at: addDays(TODAY, -35) }));
+    const first = await localStore.refreshNotifications(uid);
+    const second = await localStore.refreshNotifications(uid);
+    expect(first).toHaveLength(1);
+    expect(second).toHaveLength(1);
+    expect(second[0]).toMatchObject({ type: 'checkin_overdue', in_app: true, email_status: 'pending', due_on: TODAY });
+    expect(second[0].body).toMatch(/\(5 days ago\)\.$/);
+  });
+
+  it('scenario 6: email off keeps in-app reminders, email skipped', async () => {
+    await localStore.updatePreferences(uid, { email_enabled: false });
+    await localStore.createContact(uid, person({ last_contacted_at: addDays(TODAY, -35) }));
+    const [n] = await localStore.refreshNotifications(uid);
+    expect(n).toMatchObject({ in_app: true, email_status: 'skipped' });
+  });
+
+  it('in-app off: kept for email but not listed; both off: nothing created', async () => {
+    await localStore.updatePreferences(uid, { in_app_enabled: false });
+    await localStore.createContact(uid, person({ last_contacted_at: addDays(TODAY, -35) }));
+    expect(await localStore.refreshNotifications(uid)).toEqual([]);
+    await localStore.updatePreferences(uid, { in_app_enabled: true });
+    expect(await localStore.refreshNotifications(uid)).toEqual([]); // same reminder: not created twice
+    await localStore.updatePreferences(uid, { in_app_enabled: false, email_enabled: false });
+    await localStore.createContact(uid, person({ full_name: 'Other', last_contacted_at: addDays(TODAY, -40) }));
+    await localStore.updatePreferences(uid, { in_app_enabled: true });
+    const list = await localStore.refreshNotifications(uid);
+    expect(list.map((n) => n.body)).toEqual([expect.stringMatching(/10 days ago/)]); // caught up once turned back on
+  });
+
+  it('completes a check-in reminder that no longer applies', async () => {
+    const c = await localStore.createContact(uid, person({ last_contacted_at: addDays(TODAY, -31) }));
+    const [n] = await localStore.refreshNotifications(uid);
+    expect(n.body).toMatch(/\(1 day ago\)/);
+    await localStore.updateContact(uid, c.id, { checkin_interval_days: 20 });
+    const list = await localStore.refreshNotifications(uid);
+    expect(list.find((x) => x.id === n.id)?.completed_at).toBeTruthy();
+    expect(list.find((x) => x.id !== n.id)).toMatchObject({ completed_at: null, dedupe_key: `checkin_overdue:${c.id}:${addDays(TODAY, -11)}` });
+  });
+});
+

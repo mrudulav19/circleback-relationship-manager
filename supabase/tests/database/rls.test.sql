@@ -24,21 +24,26 @@ select set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-1111111
 
 insert into public.contacts (id, full_name, relationship_type, last_contacted_at, checkin_interval_days)
 values ('aaaaaaaa-0000-0000-0000-000000000001', 'Ava Example', 'close_friend', current_date - 35, 30);
-insert into public.notifications (contact_id, type, title, due_on, dedupe_key, email_status)
-values ('aaaaaaaa-0000-0000-0000-000000000001', 'checkin_overdue', 'Reach out', current_date, 'checkin_overdue:a:1', 'pending');
+-- Notifications are written by the database only (Phase 7), so the fixture goes in as the owner.
+reset role;
+insert into public.notifications (user_id, contact_id, type, title, due_on, dedupe_key, email_status)
+values ('11111111-1111-1111-1111-111111111111', 'aaaaaaaa-0000-0000-0000-000000000001', 'checkin_overdue', 'Reach out', current_date, 'checkin_overdue:a:1', 'pending');
+set local role authenticated;
 
 select is((select user_id from public.contacts where id = 'aaaaaaaa-0000-0000-0000-000000000001'),
           '11111111-1111-1111-1111-111111111111'::uuid, 'user_id defaults to auth.uid()');
 
+reset role;
 select throws_ok(
-  $$insert into public.notifications (contact_id, type, title, due_on, dedupe_key)
-    values ('aaaaaaaa-0000-0000-0000-000000000001', 'checkin_overdue', 'Dup', current_date, 'checkin_overdue:a:1')$$,
+  $$insert into public.notifications (user_id, contact_id, type, title, due_on, dedupe_key)
+    values ('11111111-1111-1111-1111-111111111111', 'aaaaaaaa-0000-0000-0000-000000000001', 'checkin_overdue', 'Dup', current_date, 'checkin_overdue:a:1')$$,
   '23505', null, 'duplicate dedupe_key is rejected');
+set local role authenticated;
 
 select throws_ok(
   $$insert into public.notifications (type, title, due_on, dedupe_key, email_status)
     values ('birthday_today', 'x', current_date, 'fake-sent', 'sent')$$,
-  '42501', null, 'client cannot claim an email was sent');
+  '42501', null, 'client cannot create notifications (or claim an email was sent)');
 
 select throws_ok(
   $$update public.notifications set email_status = 'sent'$$,

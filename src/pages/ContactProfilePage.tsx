@@ -1,7 +1,8 @@
 import { ArrowLeft, CakeSlice, Gift, Mail, MessageSquarePlus, Pencil, Phone, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import type { GiftIdea } from '@/types';
+import type { GiftIdea, InteractionType } from '@/types';
+import { INTERACTION_TYPES } from '@/types';
 import { useAppData } from '@/hooks/useAppData';
 import { Avatar } from '@/components/ui/Avatar';
 import { Badge, RelationshipBadge, StatusBadge } from '@/components/ui/Badge';
@@ -10,14 +11,15 @@ import { Card, CardHeader } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { DeleteContactModal } from '@/components/contacts/DeleteContactModal';
 import { ClosenessHearts } from '@/components/contacts/ClosenessPicker';
-import { LogInteractionModal } from '@/components/interactions/LogInteractionModal';
-import { Timeline } from '@/components/interactions/Timeline';
+import { INTERACTION_ICONS, LogInteractionModal } from '@/components/interactions/LogInteractionModal';
+import { EditableTimeline } from '@/components/interactions/EditableTimeline';
+import { CheckInProgress } from '@/components/interactions/CheckInProgress';
 import { GiftFormModal } from '@/components/gifts/GiftFormModal';
 import { GiftItem } from '@/components/gifts/GiftItem';
 import { getCheckInInfo } from '@/utils/checkins';
 import { birthdayPurpose, getUpcomingBirthday } from '@/utils/birthdays';
 import { formatDate, formatMonthDay, relativeDays } from '@/utils/dates';
-import { CLOSENESS_LABELS } from '@/utils/labels';
+import { CLOSENESS_LABELS, INTERACTION_LABELS } from '@/utils/labels';
 import { NotFoundPage } from './NotFoundPage';
 
 export function ContactProfilePage() {
@@ -26,6 +28,8 @@ export function ContactProfilePage() {
   const data = useAppData();
   const { contactById, interactions, gifts, today, prefs, contacts } = data;
   const [logOpen, setLogOpen] = useState(false);
+  const [logType, setLogType] = useState<InteractionType | undefined>();
+  const openLog = (t?: InteractionType) => { setLogType(t); setLogOpen(true); };
   const [giftModal, setGiftModal] = useState<{ open: boolean; gift?: GiftIdea }>({ open: false });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -57,7 +61,7 @@ export function ContactProfilePage() {
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="sage" icon={<MessageSquarePlus size={16} />} onClick={() => setLogOpen(true)}>Log interaction</Button>
+            <Button variant="sage" icon={<MessageSquarePlus size={16} />} onClick={() => openLog()}>Log interaction</Button>
             <ButtonLink to={`/people/${c.id}/edit`} variant="secondary" icon={<Pencil size={15} />}>Edit</ButtonLink>
             <Button variant="ghost" aria-label="Delete person" onClick={() => setConfirmDelete(true)}><Trash2 size={16} /></Button>
           </div>
@@ -72,8 +76,24 @@ export function ContactProfilePage() {
               <div className="flex justify-between gap-2"><dt className="text-ink-500">Status</dt><dd><StatusBadge status={checkIn.status} /></dd></div>
               <div className="flex justify-between gap-2"><dt className="text-ink-500">Last contacted</dt><dd className="font-medium">{c.last_contacted_at ? formatDate(c.last_contacted_at, true) : 'Not yet'}</dd></div>
               <div className="flex justify-between gap-2"><dt className="text-ink-500">Next check-in</dt><dd className="text-right font-medium">{checkIn.nextCheckIn ? <>{formatDate(checkIn.nextCheckIn, true)}<span className="block text-xs font-normal text-ink-400">{relativeDays(checkIn.daysUntil)}</span></> : 'Now'}</dd></div>
-              <div className="flex justify-between gap-2"><dt className="text-ink-500">Rhythm</dt><dd className="font-medium">Every {c.checkin_interval_days} days</dd></div>
+              <div className="flex justify-between gap-2"><dt className="text-ink-500">Rhythm</dt><dd className="text-right font-medium">Every {c.checkin_interval_days} days<Link to={`/people/${c.id}/edit`} className="block text-xs font-normal text-lavender-600 hover:underline">Change</Link></dd></div>
             </dl>
+            <CheckInProgress className="mt-4" contact={c} info={checkIn} />
+            <div className="mt-5">
+              <p className="mb-2 text-xs font-medium tracking-wide text-ink-400 uppercase">Quick log</p>
+              <div className="grid grid-cols-5 gap-1.5">
+                {INTERACTION_TYPES.map((t) => {
+                  const Icon = INTERACTION_ICONS[t];
+                  return (
+                    <button key={t} onClick={() => openLog(t)} title={`Log a ${INTERACTION_LABELS[t].toLowerCase()}`}
+                      aria-label={`Log a ${INTERACTION_LABELS[t].toLowerCase()}`}
+                      className="flex h-10 items-center justify-center rounded-xl bg-cream-100 text-ink-500 ring-1 ring-cream-300 transition hover:bg-sage-50 hover:text-sage-700 hover:ring-sage-200">
+                      <Icon size={16} />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </Card>
 
           <Card>
@@ -115,17 +135,21 @@ export function ContactProfilePage() {
           </Card>
 
           <Card>
-            <CardHeader title="Timeline" subtitle={`${history.length} interaction${history.length === 1 ? '' : 's'}`} />
+            <CardHeader
+              title="Timeline"
+              subtitle={`${history.length} interaction${history.length === 1 ? '' : 's'}`}
+              action={history.length ? <Link to={`/interactions?person=${c.id}`} className="text-sm text-lavender-600 hover:underline">Full history</Link> : undefined}
+            />
             {history.length ? (
-              <Timeline items={history} onDelete={(iid) => data.deleteInteraction(iid)} />
+              <EditableTimeline items={history} />
             ) : (
-              <EmptyState icon={<MessageSquarePlus size={20} />} title="No interactions yet" action={<Button size="sm" variant="sage" onClick={() => setLogOpen(true)}>Log the first one</Button>} />
+              <EmptyState icon={<MessageSquarePlus size={20} />} title="No interactions yet" action={<Button size="sm" variant="sage" onClick={() => openLog()}>Log the first one</Button>} />
             )}
           </Card>
         </div>
       </div>
 
-      <LogInteractionModal open={logOpen} onClose={() => setLogOpen(false)} contacts={contacts} contactId={c.id} today={today} onSubmit={data.logInteraction} />
+      <LogInteractionModal open={logOpen} onClose={() => setLogOpen(false)} contacts={contacts} contactId={c.id} initialType={logType} today={today} onSubmit={data.logInteraction} />
       <GiftFormModal
         open={giftModal.open}
         initial={giftModal.gift}

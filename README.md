@@ -23,8 +23,8 @@ for the right moment, and keeps a gentle timeline of your conversations.
 | 1 | Project setup, design system, all pages, reminder engine, demo data store | ✅ Done |
 | 2 | Supabase schema, RLS, Supabase Auth, `supabaseStore` | ✅ Done |
 | 3 | People directory on Supabase: full contact CRUD, validation, search and filters | ✅ Done |
-| 4 | Relationship tracking and interaction history on Supabase | ⏳ Next |
-| 5–6 | Birthday + gift reminders on Supabase | ⏳ |
+| 4 | Relationship tracking and interaction history on Supabase | ✅ Done |
+| 5–6 | Birthday + gift reminders on Supabase | ⏳ Next |
 | 7 | In-app notifications from the database | ⏳ |
 | 8 | Scheduled Edge Function + Resend email | ⏳ |
 | 9 | Security tests, RLS tests, bug fixing | ⏳ |
@@ -39,8 +39,8 @@ for the right moment, and keeps a gentle timeline of your conversations.
 
 - **Dashboard**: people count, check-ins due today, overdue contacts, birthdays in the next 30 days, gift preparation, recent interactions.
 - **People directory**: add, view, edit and delete people with every field (name, relationship, closeness, email, phone, birthday with optional year, last contact, check-in interval, interests, notes). Search across name, email, phone, interests and notes (accent-insensitive). Filter by relationship, check-in status, closeness, birthday window and interest; sort by attention, name, closeness, recency, next birthday or date added. Filters live in the URL, so a filtered view can be bookmarked. Validation matches the database constraints, with a duplicate-name warning, chip input for interests and a delete confirmation that says what will be removed. See [People directory](docs/people-directory.md).
-- **Relationship tracker**: per-person check-in interval with per-relationship defaults (close friends 14 days, family 30, friends 30, colleagues 60, acquaintances 90). Status is *On track*, *Due soon* or *Overdue*.
-- **Interaction log**: calls, messages, video calls, meetings and other. Logging one updates the last-contact date and recalculates the next check-in, and resolves an open overdue reminder.
+- **Relationship tracker**: per-person check-in interval with customizable per-relationship defaults (close friends 14 days, family 30, friends 30, colleagues 60, acquaintances 90), optionally applied to everyone still on the old default. Next check-in = last contact + interval; status is *On track*, *Due soon* or *Overdue*, with a progress bar through the interval on each profile. See [Relationship tracking](docs/relationship-tracking.md).
+- **Interaction history**: log calls, messages, video calls, meetings and other, from the history page or one-tap quick-log buttons on a profile. Edit (including moving to another person) and delete with confirmation. Every change recalculates the last-contact date and next check-in in a database trigger, and logging resolves an open overdue reminder. A per-person timeline plus a history page with month groups, 30-day summary, search and filters by person, type and period.
 - **Birthday calendar**: annual recurrence, unknown birth years, leap-day birthdays (observed on 28 Feb in non-leap years), month grid and a 12-month list with days remaining and reminder purpose.
 - **Gift planner**: ideas → planned → purchased → given, estimated prices, notes, preparation reminders before birthdays, gift history.
 - **Notifications**: check-in overdue, upcoming birthday, gift preparation and birthday today; read/unread, mark completed, duplicate prevention, email delivery status.
@@ -53,6 +53,7 @@ for the right moment, and keeps a gentle timeline of your conversations.
 |---|---|
 | ![People](screenshots/03-people.png) | ![Contact profile](screenshots/04-contact-profile.png) |
 | ![Birthdays](screenshots/06-birthdays.png) | ![Gift planner](screenshots/07-gifts.png) |
+| ![Interaction history](screenshots/05-interactions.png) | ![Edit an interaction](screenshots/13-edit-interaction.png) |
 | ![Notifications](screenshots/08-notifications.png) | ![Login](screenshots/01-login.png) |
 
 <p align="center">
@@ -114,7 +115,7 @@ Then add `http://localhost:5173/**` under Authentication → URL Configuration �
 | Command | What it does |
 |---|---|
 | `npm run dev` | Start the dev server |
-| `npm test` | Run the unit tests (reminder engine) |
+| `npm test` | Run the unit tests (reminder engine, contacts, interactions, demo store) |
 | `npm run db:start` | Start a local Supabase stack in Docker and apply migrations |
 | `npm run db:test` | Run the pgTAP database tests (RLS, triggers, constraints) |
 | `npm run test:integration` | End-to-end tests of `supabaseStore` against a local stack (see setup doc) |
@@ -139,7 +140,7 @@ circleback-relationship-manager/
 │   ├── services/            DataStore interface, supabaseStore, localStore (demo) + seed
 │   ├── lib/                 Supabase client, env config, helpers
 │   ├── types/               domain types (mirror the database schema)
-│   └── utils/               dates, check-ins, birthdays, reminder engine (+ tests)
+│   └── utils/               dates, check-ins, interactions, contacts, birthdays, reminder engine (+ tests)
 ├── supabase/
 │   ├── config.jsonc         local stack + auth settings
 │   ├── migrations/          SQL schema, triggers, RLS policies
@@ -160,6 +161,7 @@ circleback-relationship-manager/
 - [Supabase setup](docs/supabase-setup.md)
 - [Database schema and RLS](docs/database-schema.md)
 - [People directory](docs/people-directory.md)
+- [Relationship tracking and interaction history](docs/relationship-tracking.md)
 - [Git workflow](docs/git-workflow.md)
 
 ## Test scenarios
@@ -169,13 +171,15 @@ circleback-relationship-manager/
 
 | # | Scenario | Covered by |
 |---|---|---|
-| 1 | Last contact 35 days ago, 30-day interval → overdue | unit test |
+| 1 | Last contact 35 days ago, 30-day interval → overdue | unit test + database test (`next_checkin_on`) + integration test |
 | 2 | Best friend birthday in 7 days → preparation reminder | unit test |
 | 3 | Best friend birthday tomorrow → gift preparation reminder | unit test |
 | 4 | Birthday today → birthday notification | unit test |
-| 5 | Logging a call updates last contact and next check-in | unit test + database trigger test + integration test |
+| 5 | Logging a call updates last contact and next check-in | unit test + demo store test + database trigger test + integration test |
 | 6 | Email off → in-app continues, email stops | integration test (`email_status = skipped`); delivery in Phase 8 |
 | 7 | Two users cannot see each other's data | RLS: pgTAP tests + integration test (read, update, delete, insert, cross-linking) |
+
+Relationship tracking: `supabase/tests/database/interactions.test.sql` checks the last-contact triggers for log, edit, move and delete, the generated next check-in, date validation, read-only columns and interval defaults; `src/services/localStore.test.ts` checks the demo store follows the same rules.
 
 People directory: `supabase/tests/database/contacts.test.sql` checks normalisation, field constraints and read-only ownership columns; the integration test runs full create, read, update and delete with every field.
 

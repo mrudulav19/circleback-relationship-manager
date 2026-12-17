@@ -43,15 +43,26 @@ export interface Contact {
   birthday_month: number | null; // 1-12
   birthday_day: number | null; // 1-31
   birth_year: number | null; // optional, unknown years supported
+  /**
+   * Derived by the database: the later of the date typed on the contact form
+   * (`last_contacted_manual`) and the latest logged interaction.
+   */
   last_contacted_at: ISODate | null;
   checkin_interval_days: number;
   interests: string[];
   notes: string;
+  /** Date typed on the contact form. Maintained by the data store, read-only for the UI. */
+  last_contacted_manual?: ISODate | null;
+  /** last_contacted_at + checkin_interval_days (stored generated column in Supabase). */
+  next_checkin_on?: ISODate | null;
   created_at: ISODateTime;
   updated_at: ISODateTime;
 }
 
-export type ContactInput = Omit<Contact, 'id' | 'user_id' | 'created_at' | 'updated_at'>;
+export type ContactInput = Omit<
+  Contact,
+  'id' | 'user_id' | 'created_at' | 'updated_at' | 'last_contacted_manual' | 'next_checkin_on'
+>;
 
 export interface Interaction {
   id: string;
@@ -61,6 +72,7 @@ export interface Interaction {
   occurred_on: ISODate;
   notes: string;
   created_at: ISODateTime;
+  updated_at: ISODateTime;
 }
 
 export type InteractionInput = Pick<Interaction, 'contact_id' | 'type' | 'occurred_on' | 'notes'>;

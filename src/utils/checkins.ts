@@ -52,3 +52,31 @@ export function applyInteractionDate(current: ISODate | null, occurredOn: ISODat
   if (!current) return occurredOn;
   return occurredOn > current ? occurredOn : current;
 }
+
+/**
+ * The stored last-contact date: the later of the date typed on the contact form
+ * and the latest logged interaction. Mirrors the database triggers in
+ * supabase/migrations/20261217200000_relationship_tracking.sql, so editing or
+ * deleting history never loses the typed date and never leaves a stale one.
+ */
+export function deriveLastContacted(manual: ISODate | null | undefined, interactionDates: ISODate[]): ISODate | null {
+  let latest: ISODate | null = manual ?? null;
+  for (const d of interactionDates) if (!latest || d > latest) latest = d;
+  return latest;
+}
+
+/** Contacts whose interval still equals `fromDays` for this relationship type: the ones a new default applies to. */
+export function contactsOnDefault<T extends Pick<Contact, 'relationship_type' | 'checkin_interval_days'>>(
+  contacts: T[], relationship: RelationshipType, fromDays: number,
+): T[] {
+  return contacts.filter((c) => c.relationship_type === relationship && c.checkin_interval_days === fromDays);
+}
+
+/** Days since the last contact and how far through the interval that is (0–1, capped). */
+export function checkInProgress(
+  contact: Pick<Contact, 'last_contacted_at' | 'checkin_interval_days'>, today: ISODate,
+): { daysSince: number | null; fraction: number } {
+  if (!contact.last_contacted_at) return { daysSince: null, fraction: 1 };
+  const daysSince = Math.max(0, diffDays(contact.last_contacted_at, today));
+  return { daysSince, fraction: Math.min(1, daysSince / Math.max(1, contact.checkin_interval_days)) };
+}

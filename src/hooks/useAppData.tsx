@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { dataStore } from '@/services';
 import type {
-  AppNotification, Contact, ContactInput, GiftIdea, GiftInput, Interaction, InteractionInput, Profile, ReminderPreferences,
+  AppNotification, Contact, ContactInput, GiftIdea, GiftInput, Interaction, InteractionInput, Profile, RelationshipType,
+  ReminderPreferences,
 } from '@/types';
 import { todayInTimeZone } from '@/utils/dates';
 import { generateReminders } from '@/utils/reminders';
@@ -27,7 +28,10 @@ interface AppData {
   createContact(input: ContactInput): Promise<Contact>;
   updateContact(id: string, patch: Partial<ContactInput>): Promise<void>;
   deleteContact(id: string): Promise<void>;
+  /** Moves people still on the old default for this type to the new one; returns how many changed. */
+  applyCheckinInterval(relationship: RelationshipType, fromDays: number, toDays: number): Promise<number>;
   logInteraction(input: InteractionInput): Promise<void>;
+  updateInteraction(id: string, patch: Partial<InteractionInput>): Promise<void>;
   deleteInteraction(id: string): Promise<void>;
   createGift(input: GiftInput): Promise<void>;
   updateGift(id: string, patch: Partial<GiftInput>): Promise<void>;
@@ -105,6 +109,12 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     setNotifications([...(await dataStore.listNotifications(requireUser()))]);
   }, [requireUser]);
 
+  /** Replaces the given contacts in state with fresh copies (new objects so memoised views update). */
+  const mergeContacts = useCallback((changed: Contact[]) => {
+    const byId = new Map(changed.map((c) => [c.id, c]));
+    setContacts((xs) => xs.map((x) => { const c = byId.get(x.id); return c ? { ...c } : x; }));
+  }, []);
+
   const value: AppData = useMemo(() => {
     const uidv = () => requireUser();
     return {
@@ -135,17 +145,27 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         setGifts((xs) => xs.filter((x) => x.contact_id !== id));
         await reloadNotifications();
       },
+      async applyCheckinInterval(relationship, fromDays, toDays) {
+        const changed = await dataStore.applyCheckinInterval(uidv(), relationship, fromDays, toDays);
+        mergeContacts(changed);
+        return changed.length;
+      },
       async logInteraction(input) {
         const { interaction, contact } = await dataStore.logInteraction(uidv(), input);
-        setInteractions((xs) => [...xs, interaction]);
-        setContacts((xs) => xs.map((x) => (x.id === contact.id ? { ...contact } : x)));
+        setInteractions((xs) => [...xs, { ...interaction }]);
+        mergeContacts([contact]);
+        await reloadNotifications();
+      },
+      async updateInteraction(id, patch) {
+        const { interaction, contacts: changed } = await dataStore.updateInteraction(uidv(), id, patch);
+        setInteractions((xs) => xs.map((x) => (x.id === id ? { ...interaction } : x)));
+        mergeContacts(changed);
         await reloadNotifications();
       },
       async deleteInteraction(id) {
-        await dataStore.deleteInteraction(uidv(), id);
-        const [i, c] = await Promise.all([dataStore.listInteractions(uidv()), dataStore.listContacts(uidv())]);
-        setInteractions([...i]);
-        setContacts(c.map((x) => ({ ...x })));
+        const { contact } = await dataStore.deleteInteraction(uidv(), id);
+        setInteractions((xs) => xs.filter((x) => x.id !== id));
+        if (contact) mergeContacts([contact]);
       },
       async createGift(input) {
         const g = await dataStore.createGift(uidv(), input);
@@ -172,7 +192,7 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         await reloadNotifications();
       },
     };
-  }, [ready, error, today, profile, prefs, contacts, interactions, gifts, notifications, requireUser, reloadNotifications]);
+  }, [ready, error, today, profile, prefs, contacts, interactions, gifts, notifications, requireUser, reloadNotifications, mergeContacts]);
 
   return <AppDataContext.Provider value={value}>{children}</AppDataContext.Provider>;
 }

@@ -2,7 +2,8 @@ import type {
   AppNotification, Contact, ContactInput, GiftIdea, GiftInput, Interaction, InteractionInput, Profile, ReminderPreferences,
 } from '@/types';
 import { uid } from '@/lib/id';
-import { applyInteractionDate, DEFAULT_CHECKIN_INTERVALS, DEFAULT_DUE_SOON_WINDOW } from '@/utils/checkins';
+import { DEFAULT_CHECKIN_INTERVALS, DEFAULT_DUE_SOON_WINDOW, deriveLastContacted, nextCheckInDate } from '@/utils/checkins';
+import { normalizeInteractionInput, validateInteraction } from '@/utils/interactions';
 import { DEFAULT_BIRTHDAY_SCHEDULES } from '@/utils/birthdays';
 import { assertValidContact, normalizeContactInput, normalizeContactPatch } from '@/utils/contacts';
 import { addDays, todayInTimeZone } from '@/utils/dates';
@@ -77,17 +78,48 @@ function createUserDB(userId: string, email: string, displayName: string, tz: st
 function load(userId: string): UserDB {
   const db = read<UserDB | null>(userKey(userId), null);
   if (!db) throw new Error('Account data not found. Please sign in again.');
+  for (const c of db.contacts) migrateContact(db, c);
+  for (const i of db.interactions) i.updated_at ??= i.created_at;
   return db;
 }
 function save(userId: string, db: UserDB) {
   write(userKey(userId), db);
 }
 function mutate<T>(userId: string, fn: (db: UserDB) => T): Promise<T> {
-  const db = load(userId);
-  const result = fn(db);
-  save(userId, db);
-  return delay(result);
+  try {
+    const db = load(userId);
+    const result = fn(db);
+    save(userId, db);
+    return delay(result);
+  } catch (e) {
+    // Always fail as a rejected promise, like a network store would.
+    return Promise.reject(e);
+  }
 }
+/** Mirrors the database triggers: last contact = later of typed date and latest interaction. */
+function refreshContactDates(db: UserDB, contact: Contact) {
+  const dates = db.interactions.filter((i) => i.contact_id === contact.id).map((i) => i.occurred_on);
+  const last = deriveLastContacted(contact.last_contacted_manual, dates);
+  if (last !== contact.last_contacted_at) {
+    contact.last_contacted_at = last;
+    contact.updated_at = new Date().toISOString();
+  }
+  contact.next_checkin_on = nextCheckInDate(contact.last_contacted_at, contact.checkin_interval_days);
+}
+
+/** Older demo data has no manual date: anything later than the history must have been typed. */
+function migrateContact(db: UserDB, c: Contact) {
+  if (c.last_contacted_manual !== undefined) return;
+  const latest = deriveLastContacted(null, db.interactions.filter((i) => i.contact_id === c.id).map((i) => i.occurred_on));
+  c.last_contacted_manual = c.last_contacted_at && (!latest || c.last_contacted_at > latest) ? c.last_contacted_at : null;
+  refreshContactDates(db, c);
+}
+
+function assertValidInteraction(input: InteractionInput) {
+  const errors = Object.values(validateInteraction(input, validationToday()));
+  if (errors.length) throw new Error(errors[0]);
+}
+
 function mustFind<T extends { id: string }>(list: T[], id: string, what: string): T {
   const item = list.find((x) => x.id === id);
   if (!item) throw new Error(`${what} not found`);
@@ -186,7 +218,11 @@ export const localStore: DataStore = {
       const now = new Date().toISOString();
       const clean = normalizeContactInput(input);
       assertValidContact(clean, validationToday());
-      const contact: Contact = { ...clean, id: uid(), user_id: userId, created_at: now, updated_at: now };
+      const contact: Contact = {
+        ...clean, id: uid(), user_id: userId, created_at: now, updated_at: now,
+        last_contacted_manual: clean.last_contacted_at,
+      };
+      refreshContactDates(db, contact);
       db.contacts.push(contact);
       return contact;
     });
@@ -194,10 +230,26 @@ export const localStore: DataStore = {
   updateContact(userId, id, patch) {
     return mutate(userId, (db) => {
       const c = mustFind(db.contacts, id, 'Contact');
-      const next = { ...c, ...normalizeContactPatch(patch) };
+      const clean = normalizeContactPatch(patch);
+      const next = { ...c, ...clean };
       assertValidContact(next, validationToday());
+      if (clean.last_contacted_at !== undefined && clean.last_contacted_at !== c.last_contacted_at) {
+        next.last_contacted_manual = clean.last_contacted_at;
+      }
       Object.assign(c, next, { updated_at: new Date().toISOString() });
+      refreshContactDates(db, c);
       return c;
+    });
+  },
+  applyCheckinInterval(userId, relationship, fromDays, toDays) {
+    return mutate(userId, (db) => {
+      const changed = db.contacts.filter((c) => c.relationship_type === relationship && c.checkin_interval_days === fromDays);
+      for (const c of changed) {
+        c.checkin_interval_days = toDays;
+        refreshContactDates(db, c);
+        c.updated_at = new Date().toISOString();
+      }
+      return changed;
     });
   },
   deleteContact(userId, id) {
@@ -216,30 +268,51 @@ export const localStore: DataStore = {
   logInteraction(userId, input: InteractionInput) {
     return mutate(userId, (db) => {
       const contact = mustFind(db.contacts, input.contact_id, 'Contact');
-      const interaction: Interaction = { ...input, id: uid(), user_id: userId, created_at: new Date().toISOString() };
+      const clean = normalizeInteractionInput(input);
+      assertValidInteraction(clean);
+      const now = new Date().toISOString();
+      const interaction: Interaction = { ...clean, id: uid(), user_id: userId, created_at: now, updated_at: now };
       db.interactions.push(interaction);
-      contact.last_contacted_at = applyInteractionDate(contact.last_contacted_at, input.occurred_on);
-      contact.updated_at = new Date().toISOString();
+      refreshContactDates(db, contact);
       // Reaching out resolves any open "check-in overdue" reminder for this person.
       for (const n of db.notifications) {
         if (n.contact_id === contact.id && n.type === 'checkin_overdue' && !n.completed_at) {
-          n.completed_at = contact.updated_at;
-          n.read_at ??= contact.updated_at;
+          n.completed_at = now;
+          n.read_at ??= now;
         }
       }
       return { interaction, contact };
+    });
+  },
+  updateInteraction(userId, id, patch) {
+    return mutate(userId, (db) => {
+      const interaction = mustFind(db.interactions, id, 'Interaction');
+      const clean = normalizeInteractionInput(patch);
+      const next = { ...interaction, ...clean };
+      assertValidInteraction(next);
+      const oldContact = mustFind(db.contacts, interaction.contact_id, 'Contact');
+      const newContact = mustFind(db.contacts, next.contact_id, 'Contact');
+      Object.assign(interaction, next, { updated_at: new Date().toISOString() });
+      refreshContactDates(db, oldContact);
+      if (newContact !== oldContact) {
+        refreshContactDates(db, newContact);
+        for (const n of db.notifications) {
+          if (n.contact_id === newContact.id && n.type === 'checkin_overdue' && !n.completed_at) {
+            n.completed_at = interaction.updated_at;
+            n.read_at ??= interaction.updated_at;
+          }
+        }
+      }
+      return { interaction, contacts: newContact === oldContact ? [oldContact] : [oldContact, newContact] };
     });
   },
   deleteInteraction(userId, id) {
     return mutate(userId, (db) => {
       const removed = mustFind(db.interactions, id, 'Interaction');
       db.interactions = db.interactions.filter((i) => i.id !== id);
-      // Recompute last contact from the remaining history.
-      const contact = db.contacts.find((c) => c.id === removed.contact_id);
-      if (contact) {
-        const dates = db.interactions.filter((i) => i.contact_id === contact.id).map((i) => i.occurred_on).sort();
-        contact.last_contacted_at = dates.at(-1) ?? contact.last_contacted_at;
-      }
+      const contact = db.contacts.find((c) => c.id === removed.contact_id) ?? null;
+      if (contact) refreshContactDates(db, contact);
+      return { contact };
     });
   },
 

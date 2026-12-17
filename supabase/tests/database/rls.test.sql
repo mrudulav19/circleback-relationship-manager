@@ -67,7 +67,7 @@ select is((select last_contacted_at from public.contacts where id = 'aaaaaaaa-00
 
 delete from public.interactions where contact_id = 'aaaaaaaa-0000-0000-0000-000000000001' and type = 'call';
 select is((select last_contacted_at from public.contacts where id = 'aaaaaaaa-0000-0000-0000-000000000001'),
-          current_date - 100, 'deleting an interaction recomputes last contact');
+          current_date - 35, 'deleting an interaction recomputes last contact (keeps the date typed on the form)');
 
 insert into public.gift_ideas (contact_id, name, estimated_price)
 values ('aaaaaaaa-0000-0000-0000-000000000001', 'Glaze sampler', 45);

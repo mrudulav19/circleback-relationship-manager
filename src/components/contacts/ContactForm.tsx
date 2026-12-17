@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/Button';
 import { Select, TextArea, TextInput } from '@/components/ui/Field';
 import { TagInput } from '@/components/ui/TagInput';
 import { CLOSENESS_LABELS, RELATIONSHIP_LABELS } from '@/utils/labels';
-import { DEFAULT_CHECKIN_INTERVALS } from '@/utils/checkins';
+import { DEFAULT_CHECKIN_INTERVALS, nextCheckInDate } from '@/utils/checkins';
+import { diffDays, formatDate, relativeDays } from '@/utils/dates';
 import {
   CONTACT_LIMITS, findPossibleDuplicates, interestCounts, normalizeContactInput, validateContact, type ContactErrors,
 } from '@/utils/contacts';
@@ -192,6 +193,7 @@ export function ContactForm({ initial, defaults = DEFAULT_CHECKIN_INTERVALS, con
             error={errors.checkin_interval_days}
           />
         </div>
+        <CheckInPreview last={form.last_contacted_at} interval={form.checkin_interval_days} today={today} />
         <TagInput
           label="Interests & hobbies"
           name="interests"
@@ -227,5 +229,21 @@ export function ContactForm({ initial, defaults = DEFAULT_CHECKIN_INTERVALS, con
         <Button type="submit" disabled={saving}>{saving ? 'Saving…' : submitLabel}</Button>
       </div>
     </form>
+  );
+}
+
+/** Live "next check-in" line under the rhythm fields, so the effect of an interval is visible before saving. */
+function CheckInPreview({ last, interval, today }: { last: string; interval: string; today: string }) {
+  const days = Number(interval);
+  if (!Number.isInteger(days) || days < 1 || days > 730) return null;
+  const next = nextCheckInDate(last || null, days);
+  const text = next
+    ? `Next check-in ${formatDate(next, true)} (${relativeDays(diffDays(today, next))}).`
+    : 'No contact yet, so a check-in is due now.';
+  return (
+    <p className="-mt-2 flex items-start gap-2 text-xs text-ink-500">
+      <Info size={14} className="mt-px shrink-0 text-lavender-500" />
+      <span>{text} Logging an interaction moves the last-contact date forward automatically.</span>
+    </p>
   );
 }

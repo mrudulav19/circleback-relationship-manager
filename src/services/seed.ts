@@ -24,7 +24,7 @@ export function buildSeed(userId: string, today: ISODate) {
 
   const [ava, leo, rose, daniel, priya, sam, hannah] = contacts;
   const ix = (contact: Contact, type: Interaction['type'], daysAgo: number, notes: string): Interaction => ({
-    id: uid(), user_id: userId, contact_id: contact.id, type, occurred_on: addDays(today, -daysAgo), notes, created_at: now,
+    id: uid(), user_id: userId, contact_id: contact.id, type, occurred_on: addDays(today, -daysAgo), notes, created_at: now, updated_at: now,
   });
   const interactions: Interaction[] = [
     ix(hannah, 'video_call', 4, 'Planned a weekend visit for next month.'),

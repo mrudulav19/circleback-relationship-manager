@@ -8,6 +8,7 @@ import type {
   InteractionInput,
   Profile,
   ReminderPreferences,
+  RelationshipType,
 } from '@/types';
 import type { ReminderCandidate } from '@/utils/reminders';
 
@@ -54,11 +55,21 @@ export interface DataStore {
   createContact(userId: string, input: ContactInput): Promise<Contact>;
   updateContact(userId: string, id: string, patch: Partial<ContactInput>): Promise<Contact>;
   deleteContact(userId: string, id: string): Promise<void>;
+  /**
+   * Sets `toDays` on every contact of this relationship type whose interval is still `fromDays`
+   * (used when the default for that type changes). Returns the updated contacts.
+   */
+  applyCheckinInterval(userId: string, relationship: RelationshipType, fromDays: number, toDays: number): Promise<Contact[]>;
 
-  // Interactions (creating one also updates the contact's last-contact date)
+  // Interactions. Every change recomputes the contact's last-contact date
+  // (= later of the date typed on the contact form and the latest interaction),
+  // so the next check-in date and status follow automatically.
   listInteractions(userId: string): Promise<Interaction[]>;
   logInteraction(userId: string, input: InteractionInput): Promise<{ interaction: Interaction; contact: Contact }>;
-  deleteInteraction(userId: string, id: string): Promise<void>;
+  /** Returns the interaction and every contact whose dates changed (two when it moved to another person). */
+  updateInteraction(userId: string, id: string, patch: Partial<InteractionInput>): Promise<{ interaction: Interaction; contacts: Contact[] }>;
+  /** Returns the contact with its recomputed dates. */
+  deleteInteraction(userId: string, id: string): Promise<{ contact: Contact | null }>;
 
   // Gifts
   listGifts(userId: string): Promise<GiftIdea[]>;

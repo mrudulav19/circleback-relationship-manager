@@ -155,4 +155,52 @@ describe.skipIf(!url)('supabaseStore (integration)', () => {
     const left = await alice.listInteractions(a.user_id);
     expect(left.some((i) => i.contact_id === c.id)).toBe(false);
   });
+
+  it('relationship tracking: next check-in, edit, move and delete interactions', async () => {
+    const c = await alice.createContact(a.user_id, contact({ full_name: 'Tracking Tara', last_contacted_at: addDays(today, -35) }));
+    expect(c.next_checkin_on).toBe(addDays(today, -5));
+
+    const { interaction, contact: logged } = await alice.logInteraction(a.user_id, { contact_id: c.id, type: 'call', occurred_on: today, notes: '  hello  ' });
+    expect(interaction.notes).toBe('hello');
+    expect(logged.next_checkin_on).toBe(addDays(today, 30));
+
+    let res = await alice.updateInteraction(a.user_id, interaction.id, { occurred_on: addDays(today, -50), type: 'video_call', notes: 'edited' });
+    expect(res.interaction).toMatchObject({ type: 'video_call', notes: 'edited', occurred_on: addDays(today, -50) });
+    expect(res.contacts[0].last_contacted_at).toBe(addDays(today, -35));
+
+    const other = await alice.createContact(a.user_id, contact({ full_name: 'Moved-to Mo' }));
+    res = await alice.updateInteraction(a.user_id, interaction.id, { contact_id: other.id, occurred_on: addDays(today, -1) });
+    const byName = Object.fromEntries(res.contacts.map((x) => [x.full_name, x.last_contacted_at]));
+    expect(byName).toEqual({ 'Tracking Tara': addDays(today, -35), 'Moved-to Mo': addDays(today, -1) });
+
+    const del = await alice.deleteInteraction(a.user_id, interaction.id);
+    expect(del.contact?.id).toBe(other.id);
+    expect(del.contact?.last_contacted_at).toBeNull();
+  });
+
+  it('relationship tracking: future dates are rejected with a readable message', async () => {
+    const c = await alice.createContact(a.user_id, contact({ full_name: 'Future Fay' }));
+    await expect(alice.logInteraction(a.user_id, { contact_id: c.id, type: 'call', occurred_on: addDays(today, 5), notes: '' }))
+      .rejects.toThrow('The date cannot be in the future.');
+  });
+
+  it('relationship tracking: Bob cannot edit or delete Alice\'s interactions', async () => {
+    const c = await alice.createContact(a.user_id, contact({ full_name: 'Private Pia' }));
+    const { interaction } = await alice.logInteraction(a.user_id, { contact_id: c.id, type: 'meeting', occurred_on: today, notes: 'secret' });
+    await expect(bob.updateInteraction(b.user_id, interaction.id, { notes: 'hacked' })).rejects.toThrow();
+    await bob.deleteInteraction(b.user_id, interaction.id);
+    const still = (await alice.listInteractions(a.user_id)).find((i) => i.id === interaction.id);
+    expect(still?.notes).toBe('secret');
+  });
+
+  it('relationship tracking: a new default moves only people still on the old one', async () => {
+    const onDefault = await alice.createContact(a.user_id, contact({ full_name: 'Default Dev', relationship_type: 'colleague', checkin_interval_days: 60 }));
+    const custom = await alice.createContact(a.user_id, contact({ full_name: 'Custom Cy', relationship_type: 'colleague', checkin_interval_days: 45 }));
+    const changed = await alice.applyCheckinInterval(a.user_id, 'colleague', 60, 75);
+    expect(changed.map((x) => x.id)).toContain(onDefault.id);
+    expect(changed.map((x) => x.id)).not.toContain(custom.id);
+    await expect(alice.updatePreferences(a.user_id, {
+      checkin_defaults: { family: 0, close_friend: 14, friend: 30, colleague: 60, acquaintance: 90 },
+    })).rejects.toThrow('Check-in intervals must be whole numbers from 1 to 730 days.');
+  });
 });

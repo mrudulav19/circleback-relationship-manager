@@ -21,10 +21,14 @@ never contacted               → due today
 ```
 
 Default intervals: close friend 14, family 30, friend 30, colleague 60, acquaintance 90 days.
-Changing the default only affects new contacts; each contact keeps its own interval.
+Each contact keeps its own interval. When a default changes, Settings can move the people still on
+the old default to the new one; people with a custom interval keep theirs.
 
-Logging an interaction sets `last_contacted_at = max(current, occurred_on)`, so
-back-filling an older call never makes someone look more overdue.
+`last_contacted_at = greatest(date typed on the contact form, latest interaction)`, recomputed
+whenever an interaction is logged, edited or deleted, so back-filling an older call never makes
+someone look more overdue and deleting an entry never leaves a stale date. In Supabase,
+`next_check_in` is also stored as the generated column `contacts.next_checkin_on`.
+Details: [relationship-tracking.md](relationship-tracking.md).
 
 ## Birthdays
 

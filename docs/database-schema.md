@@ -3,8 +3,9 @@
 Migrations:
 - [`20261217000000_initial_schema.sql`](../supabase/migrations/20261217000000_initial_schema.sql): tables, RLS, triggers (Phase 2)
 - [`20261217100000_people_directory.sql`](../supabase/migrations/20261217100000_people_directory.sql): contact normalisation, stricter contact constraints, column grants, directory indexes (Phase 3)
+- [`20261217200000_relationship_tracking.sql`](../supabase/migrations/20261217200000_relationship_tracking.sql): derived last-contact date, generated next check-in, editable interactions, date validation, interval-default validation (Phase 4)
 
-Tests: [`rls.test.sql`](../supabase/tests/database/rls.test.sql) and [`contacts.test.sql`](../supabase/tests/database/contacts.test.sql) (pgTAP, `npm run db:test`)
+Tests: [`rls.test.sql`](../supabase/tests/database/rls.test.sql), [`contacts.test.sql`](../supabase/tests/database/contacts.test.sql) and [`interactions.test.sql`](../supabase/tests/database/interactions.test.sql) (pgTAP, `npm run db:test`)
 
 The TypeScript types in `src/types/index.ts` mirror these tables column for column.
 
@@ -23,8 +24,8 @@ auth.users ─1:1─ profiles               (created by trigger on signup)
 |---|---|
 | `profiles` | `id` PK = `auth.users.id`, `email`, `display_name`, `timezone` (IANA, validated), `created_at`, `updated_at` |
 | `reminder_preferences` | `user_id` PK, `in_app_enabled`, `email_enabled`, `notify_checkins`, `notify_birthdays`, `notify_gifts`, `due_soon_window_days`, `checkin_defaults jsonb`, `birthday_schedules jsonb`, timestamps |
-| `contacts` | `id`, `user_id`, `full_name`, `relationship_type` enum, `closeness_level` 1–5, `email`, `phone`, `birthday_month`, `birthday_day`, `birth_year` (optional), `last_contacted_at date`, `checkin_interval_days`, `interests text[]`, `notes`, timestamps |
-| `interactions` | `id`, `user_id`, `contact_id`, `type` enum, `occurred_on date`, `notes`, `created_at` |
+| `contacts` | `id`, `user_id`, `full_name`, `relationship_type` enum, `closeness_level` 1–5, `email`, `phone`, `birthday_month`, `birthday_day`, `birth_year` (optional), `last_contacted_at date` (derived), `last_contacted_manual date` (typed on the form, server-maintained), `checkin_interval_days`, `next_checkin_on date` (generated: `last_contacted_at + checkin_interval_days`), `interests text[]`, `notes`, timestamps |
+| `interactions` | `id`, `user_id`, `contact_id`, `type` enum, `occurred_on date` (1900 to today), `notes` (trimmed, ≤ 5,000), `created_at`, `updated_at` |
 | `gift_ideas` | `id`, `user_id`, `contact_id`, `name`, `description`, `estimated_price numeric(10,2)`, `status` enum, `notes`, `occasion_date`, timestamps (`created_at` = date added) |
 | `notifications` | `id`, `user_id`, `contact_id`, `type` enum, `title`, `body`, `due_on date`, `dedupe_key`, `read_at`, `completed_at`, `email_status` enum, `email_sent_at`, `email_error`, `created_at` |
 
@@ -38,6 +39,7 @@ birthday_today), `email_status` (not_requested, pending, sent, failed, skipped).
 - Birthdays: month and day are set together, must be a real calendar date (29 Feb allowed), and a birth year needs a birthday.
 - `closeness_level` 1–5, `checkin_interval_days` 1–730, `due_soon_window_days` 0–30, `estimated_price ≥ 0`, length limits on text.
 - Contacts (Phase 3): name 1–120 characters, email ≤ 254 and email-shaped, phone uses only digits, spaces and `+ ( ) - . /` with at least 3 digits (≤ 40 characters), at most 20 interests of 1–40 characters each (`valid_interests()`), notes ≤ 5,000. The phone rule is `NOT VALID`, so it applies to new and edited rows without rejecting numbers saved earlier.
+- Interactions (Phase 4): `occurred_on` from 1900-01-01 to UTC today + 1 day (no future dates; the extra day covers timezones already on tomorrow). `reminder_preferences.checkin_defaults` must hold all five relationship types as whole numbers 1–730 (`NOT VALID`: checked for new and edited rows).
 - `profiles.timezone` must be a timezone Postgres knows (`pg_timezone_names`).
 - `notifications (user_id, dedupe_key)` is unique: the database itself prevents duplicate reminders.
 - **Ownership-safe foreign keys**: `interactions`, `gift_ideas` and `notifications` reference
@@ -48,7 +50,7 @@ birthday_today), `email_status` (not_requested, pending, sent, failed, skipped).
 ## Indexes
 
 `contacts (user_id)`, `contacts (user_id, full_name)`, partial `contacts (user_id, birthday_month, birthday_day)`,
-`contacts (user_id, relationship_type)`, `contacts (user_id, last_contacted_at)`, GIN `contacts (interests)`,
+`contacts (user_id, relationship_type)`, `contacts (user_id, last_contacted_at)`, `contacts (user_id, next_checkin_on)`, GIN `contacts (interests)`,
 `interactions (user_id, occurred_on desc)`, `interactions (contact_id, occurred_on desc)`,
 `gift_ideas (user_id, status)`, `gift_ideas (contact_id)`, `notifications (user_id, created_at desc)`,
 partial `notifications (user_id) where read_at is null`, partial `notifications (created_at) where email_status = 'pending'` (Phase 8 email worker).
@@ -59,8 +61,9 @@ partial `notifications (user_id) where read_at is null`, partial `notifications 
 |---|---|
 | `on_auth_user_created` | Creates `profiles` + `reminder_preferences`. Display name and timezone come from signup metadata; invalid timezones fall back to UTC. |
 | `on_auth_user_email_changed` | Keeps `profiles.email` in sync. |
-| `interactions_after_insert` | `last_contacted_at = greatest(current, occurred_on)` and completes open `checkin_overdue` notifications for that contact, in the same transaction. |
-| `interactions_after_delete` | Recomputes `last_contacted_at` from the remaining interactions. |
+| `interactions_after_change` | After insert, update or delete: recomputes `last_contacted_at = greatest(last_contacted_manual, latest interaction)` for the old and new contact (`refresh_last_contacted()`); on insert, or when moved to another person, completes that person's open `checkin_overdue` notifications. Replaces the Phase 2 insert/delete triggers. |
+| `interactions_validate` | Before insert/update: trims notes, rejects future dates (`23514`, `interactions_occurred_on_not_future`). |
+| `contacts_sync_last_contacted` | Before insert/update from a client: a changed `last_contacted_at` becomes `last_contacted_manual`, then `last_contacted_at` is recomputed so it never hides a newer interaction. Writes made by the interaction trigger pass through (`pg_trigger_depth() > 1`). |
 | `contacts_normalize` | Before insert/update: trims and collapses spaces in the name, lower-cases the email, turns blank email/phone into `null`, trims notes and de-duplicates interests case-insensitively (first spelling kept). |
 | `*_set_updated_at` | Maintains `updated_at`. |
 
@@ -77,8 +80,9 @@ RLS is enabled on every table. All policies are `to authenticated` and compare a
 |---|---|---|---|---|
 | `profiles` | own | trigger only | own (`display_name`, `timezone` columns only) | via auth user |
 | `reminder_preferences` | own | trigger only | own (preference columns only) | via auth user |
-| `contacts` | own | own | own (contact fields only: not `id`, `user_id`, `created_at`, `updated_at`) | own |
-| `interactions`, `gift_ideas` | own | own | own | own |
+| `contacts` | own | own | own (contact fields only: not `id`, `user_id`, `created_at`, `updated_at`, `last_contacted_manual`, `next_checkin_on`) | own |
+| `interactions` | own | own | own (`contact_id`, `type`, `occurred_on`, `notes` only) | own |
+| `gift_ideas` | own | own | own | own |
 | `notifications` | own | own, `email_status` limited to `not_requested`/`pending`/`skipped` | own (`read_at`, `completed_at` columns only) | own |
 
 The `anon` role has no table privileges at all. Email delivery columns can only be written by
@@ -86,7 +90,7 @@ the server (service role), so a client cannot mark a reminder as emailed.
 
 ## Verified by tests
 
-`supabase/tests/database/rls.test.sql` (32 checks), `contacts.test.sql` (17 checks) and
-`src/services/supabaseStore.integration.test.ts` (9 end-to-end tests through Supabase Auth and the REST API) cover: signup bootstrap, duplicate
+`supabase/tests/database/rls.test.sql` (32 checks), `contacts.test.sql` (17 checks), `interactions.test.sql` (30 checks) and
+`src/services/supabaseStore.integration.test.ts` (13 end-to-end tests through Supabase Auth and the REST API) cover: signup bootstrap, duplicate
 prevention, server-only email status, birthday and timezone validation, contact normalisation and field limits, read-only ownership columns, last-contact triggers,
 cascades, and two users unable to read, change, delete or attach data to each other's records.

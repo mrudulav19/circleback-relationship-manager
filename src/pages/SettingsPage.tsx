@@ -9,7 +9,7 @@ import { dataStore } from '@/services';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Select, TextInput, Toggle } from '@/components/ui/Field';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { DEFAULT_CHECKIN_INTERVALS } from '@/utils/checkins';
+import { contactsOnDefault, DEFAULT_CHECKIN_INTERVALS } from '@/utils/checkins';
 import { DEFAULT_BIRTHDAY_SCHEDULES } from '@/utils/birthdays';
 import { NOTIFICATION_LABELS, RELATIONSHIP_LABELS } from '@/utils/labels';
 import { todayInTimeZone, formatDate } from '@/utils/dates';
@@ -37,7 +37,7 @@ function useFlash() {
 }
 
 export function SettingsPage() {
-  const { profile, prefs, updateProfile, updatePreferences } = useAppData();
+  const { profile, prefs, contacts, updateProfile, updatePreferences, applyCheckinInterval } = useAppData();
   const { session, signOut } = useAuth();
   const zones = useMemo(timezones, []);
 
@@ -49,8 +49,16 @@ export function SettingsPage() {
   const [window_, setWindow] = useState(prefs?.due_soon_window_days ?? 3);
   const [schedules, setSchedules] = useState<Record<RelationshipType, BirthdayRule[]>>(prefs?.birthday_schedules ?? DEFAULT_BIRTHDAY_SCHEDULES);
   const [rhythmSaved, flashRhythm] = useFlash();
+  const [applyExisting, setApplyExisting] = useState(true);
+  const [rhythmNote, setRhythmNote] = useState<string | null>(null);
+  const [rhythmError, setRhythmError] = useState<string | null>(null);
+  const [savingRhythm, setSavingRhythm] = useState(false);
 
   if (!profile || !prefs) return null;
+
+  // People whose interval still equals the saved default for their type follow a changed default.
+  const changedTypes = RELATIONSHIP_TYPES.filter((r) => intervals[r] !== prefs.checkin_defaults[r]);
+  const affected = changedTypes.reduce((n, r) => n + contactsOnDefault(contacts, r, prefs.checkin_defaults[r]).length, 0);
 
   const toggle = (key: keyof Pick<ReminderPreferences, 'in_app_enabled' | 'email_enabled' | 'notify_checkins' | 'notify_birthdays' | 'notify_gifts'>) =>
     (v: boolean) => updatePreferences({ [key]: v });
@@ -97,10 +105,19 @@ export function SettingsPage() {
         <div className="grid gap-4 sm:grid-cols-2">
           {RELATIONSHIP_TYPES.map((r) => (
             <TextInput key={r} label={RELATIONSHIP_LABELS[r]} hint="days" type="number" min={1} max={730} name={`interval_${r}`} value={intervals[r]}
-              onChange={(e) => setIntervals((s) => ({ ...s, [r]: Math.max(1, Number(e.target.value) || 1) }))} />
+              onChange={(e) => setIntervals((s) => ({ ...s, [r]: Math.min(730, Math.max(1, Math.round(Number(e.target.value)) || 1)) }))} />
           ))}
           <TextInput label="'Due soon' window" hint="days before" type="number" min={0} max={30} name="due_soon" value={window_} onChange={(e) => setWindow(Math.min(30, Math.max(0, Number(e.target.value) || 0)))} />
         </div>
+        {changedTypes.length > 0 && affected > 0 && (
+          <label className="mt-4 flex items-start gap-2.5 rounded-xl bg-lavender-50/70 px-3 py-2.5 text-sm text-ink-700">
+            <input type="checkbox" className="mt-0.5 accent-lavender-600" checked={applyExisting} onChange={(e) => setApplyExisting(e.target.checked)} />
+            <span>
+              Also update {affected} {affected === 1 ? 'person' : 'people'} still on the old default.
+              <span className="block text-xs text-ink-500">People you gave a custom rhythm keep it.</span>
+            </span>
+          </label>
+        )}
 
         <h3 className="mt-8 mb-1 font-sans text-sm font-semibold text-ink-700">Birthday reminder schedules</h3>
         <p className="mb-4 text-sm text-ink-500">When to be reminded before each birthday.</p>
@@ -131,15 +148,30 @@ export function SettingsPage() {
             </div>
           ))}
         </div>
+        {rhythmError && <p className="mt-4 text-sm text-rose-700" role="alert">{rhythmError}</p>}
         <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
-          <SavedNote show={rhythmSaved} />
+          {rhythmNote && rhythmSaved ? <span className="text-sm text-sage-600">{rhythmNote}</span> : <SavedNote show={rhythmSaved} />}
           <Button variant="ghost" onClick={() => { setIntervals(DEFAULT_CHECKIN_INTERVALS); setSchedules(structuredClone(DEFAULT_BIRTHDAY_SCHEDULES)); setWindow(3); }}>Reset to defaults</Button>
-          <Button onClick={async () => {
+          <Button disabled={savingRhythm} onClick={async () => {
             const cleaned = Object.fromEntries(RELATIONSHIP_TYPES.map((r) => [r, [...schedules[r]].sort((a, b) => b.days_before - a.days_before)])) as Record<RelationshipType, BirthdayRule[]>;
             setSchedules(cleaned);
-            await updatePreferences({ checkin_defaults: intervals, birthday_schedules: cleaned, due_soon_window_days: window_ });
-            flashRhythm();
-          }}>Save rhythm</Button>
+            setSavingRhythm(true);
+            setRhythmError(null);
+            try {
+              const previous = prefs.checkin_defaults;
+              await updatePreferences({ checkin_defaults: intervals, birthday_schedules: cleaned, due_soon_window_days: window_ });
+              let moved = 0;
+              if (applyExisting) {
+                for (const r of changedTypes) moved += await applyCheckinInterval(r, previous[r], intervals[r]);
+              }
+              setRhythmNote(moved ? `Saved · ${moved} ${moved === 1 ? 'person' : 'people'} updated` : null);
+              flashRhythm();
+            } catch (e) {
+              setRhythmError(e instanceof Error ? e.message : 'Could not save. Please try again.');
+            } finally {
+              setSavingRhythm(false);
+            }
+          }}>{savingRhythm ? 'Saving…' : 'Save rhythm'}</Button>
         </div>
       </Card>
 

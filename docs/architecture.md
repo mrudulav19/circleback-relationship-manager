@@ -76,9 +76,11 @@ always agree.
 
 ## Request flow: logging an interaction
 
-1. User submits `LogInteractionModal`.
-2. `useAppData.logInteraction` → `DataStore.logInteraction`.
-3. Store inserts the interaction, moves `last_contacted_at` forward (never backwards), and completes the open overdue reminder for that person.
-4. State updates; `getCheckInInfo` recomputes the next check-in and status everywhere.
+1. User submits `LogInteractionModal` (or edits / deletes an entry on an `EditableTimeline`).
+2. `useAppData.logInteraction` / `updateInteraction` / `deleteInteraction` → the matching `DataStore` method.
+3. Store writes the interaction and recomputes `last_contacted_at = greatest(typed date, latest interaction)`
+   for every affected person; logging also completes that person's open overdue reminder.
+4. The store returns the changed contacts; state updates and `getCheckInInfo` recomputes the next check-in and status everywhere.
 
-In Supabase mode step 3 is the `interactions_after_insert` Postgres trigger, so it is atomic and enforced server-side.
+In Supabase mode step 3 is the `interactions_after_change` Postgres trigger, so it is atomic and enforced server-side.
+`contacts.next_checkin_on` is a stored generated column. See [relationship-tracking.md](relationship-tracking.md).

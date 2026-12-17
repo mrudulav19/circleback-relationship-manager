@@ -4,6 +4,7 @@ import type {
 } from '@/types';
 import { createSupabaseClient } from '@/lib/supabase';
 import { normalizeContactInput, normalizeContactPatch } from '@/utils/contacts';
+import { normalizeInteractionInput } from '@/utils/interactions';
 import type { AuthEvent, DataStore, Session } from './dataStore';
 
 /**
@@ -16,8 +17,9 @@ import type { AuthEvent, DataStore, Session } from './dataStore';
  *
  * Side effects that must be atomic live in Postgres triggers:
  *  - signup creates the profile and default reminder preferences;
- *  - logging an interaction moves last_contacted_at forward and completes open overdue reminders;
- *  - deleting an interaction recomputes last_contacted_at.
+ *  - last_contacted_at = later of the date typed on the contact form and the latest interaction,
+ *    recomputed on every interaction insert, edit and delete; next_checkin_on is a generated column;
+ *  - logging an interaction completes open overdue reminders for that person.
  */
 
 const toSession = (s: SbSession | null): Session | null =>
@@ -38,6 +40,10 @@ const CONSTRAINT_MESSAGES: Record<string, string> = {
   contacts_closeness_level_check: 'Closeness must be between 1 and 5.',
   contacts_interests_valid: 'Use up to 20 interests of at most 40 characters each.',
   contacts_notes_check: 'Notes are limited to 5,000 characters.',
+  interactions_occurred_on_not_future: 'The date cannot be in the future.',
+  interactions_occurred_on_range: 'The date must be in 1900 or later.',
+  interactions_notes_check: 'Notes are limited to 5,000 characters.',
+  reminder_preferences_checkin_defaults_valid: 'Check-in intervals must be whole numbers from 1 to 730 days.',
 };
 
 export function friendlyDbError(error: Pick<PostgrestError, 'message'> & Partial<Pick<PostgrestError, 'code'>>): string | null {
@@ -229,29 +235,72 @@ export function createSupabaseStore(url: string, key: string, client?: SupabaseC
       const { error } = await sb.from('contacts').delete().eq('id', id).eq('user_id', userId);
       if (error) fail(error);
     },
+    async applyCheckinInterval(userId, relationship, fromDays, toDays) {
+      return must(
+        await sb.from('contacts').update({ checkin_interval_days: toDays })
+          .eq('user_id', userId).eq('relationship_type', relationship).eq('checkin_interval_days', fromDays)
+          .select('*').returns<Contact[]>(),
+        'Contacts',
+      );
+    },
 
     // ── Interactions
     async listInteractions(userId) {
-      return must(
-        await sb.from('interactions').select('*').eq('user_id', userId).order('occurred_on', { ascending: false }).returns<Interaction[]>(),
-        'Interactions',
-      );
+      const PAGE = 1000;
+      const all: Interaction[] = [];
+      for (let from = 0; ; from += PAGE) {
+        const page = must(
+          await sb.from('interactions').select('*').eq('user_id', userId)
+            .order('occurred_on', { ascending: false }).order('created_at', { ascending: false }).order('id')
+            .range(from, from + PAGE - 1).returns<Interaction[]>(),
+          'Interactions',
+        );
+        all.push(...page);
+        if (page.length < PAGE) return all;
+      }
     },
     async logInteraction(userId, input: InteractionInput) {
+      const { contact_id, type, occurred_on, notes } = normalizeInteractionInput(input);
       const interaction = must(
-        await sb.from('interactions').insert({ ...input, user_id: userId }).select('*').single<Interaction>(),
+        await sb.from('interactions').insert({ contact_id, type, occurred_on, notes, user_id: userId }).select('*').single<Interaction>(),
         'Interaction',
       );
-      // The insert trigger has already moved last_contacted_at; read the contact back.
+      // The trigger has already recomputed last_contacted_at; read the contact back.
       const contact = must(
-        await sb.from('contacts').select('*').eq('id', input.contact_id).single<Contact>(),
+        await sb.from('contacts').select('*').eq('id', input.contact_id).eq('user_id', userId).single<Contact>(),
         'Contact',
       );
       return { interaction, contact };
     },
+    async updateInteraction(userId, id, patch) {
+      const before = must(
+        await sb.from('interactions').select('contact_id').eq('id', id).eq('user_id', userId).single<Pick<Interaction, 'contact_id'>>(),
+        'Interaction',
+      );
+      const { contact_id, type, occurred_on, notes } = normalizeInteractionInput(patch);
+      const row = Object.fromEntries(
+        Object.entries({ contact_id, type, occurred_on, notes }).filter(([, v]) => v !== undefined),
+      );
+      const interaction = must(
+        await sb.from('interactions').update(row).eq('id', id).eq('user_id', userId).select('*').single<Interaction>(),
+        'Interaction',
+      );
+      const ids = [...new Set([before.contact_id, interaction.contact_id])];
+      const contacts = must(
+        await sb.from('contacts').select('*').eq('user_id', userId).in('id', ids).returns<Contact[]>(),
+        'Contacts',
+      );
+      return { interaction, contacts };
+    },
     async deleteInteraction(userId, id) {
-      const { error } = await sb.from('interactions').delete().eq('id', id).eq('user_id', userId);
-      if (error) fail(error);
+      const res = await sb.from('interactions').delete().eq('id', id).eq('user_id', userId).select('contact_id')
+        .returns<Pick<Interaction, 'contact_id'>[]>();
+      if (res.error) fail(res.error);
+      const contactId = res.data?.[0]?.contact_id;
+      if (!contactId) return { contact: null };
+      const contact = await sb.from('contacts').select('*').eq('id', contactId).eq('user_id', userId).maybeSingle<Contact>();
+      if (contact.error) fail(contact.error);
+      return { contact: contact.data };
     },
 
     // ── Gifts

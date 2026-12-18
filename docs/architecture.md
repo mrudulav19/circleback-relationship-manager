@@ -53,10 +53,12 @@ falling back if Supabase mode is misconfigured.
 
 | Flow | How |
 |---|---|
-| Sign up | `auth.signUp` with `display_name` + browser timezone as metadata → trigger creates profile. If email confirmation is on, the app shows "Check your inbox". |
-| Sign in / out | `signInWithPassword` / `signOut`; `onAuthStateChange` keeps tabs in sync and refreshes tokens. |
-| Password reset | `resetPasswordForEmail` with `redirectTo=/reset-password`; the link signs the user in with a recovery session (`PASSWORD_RECOVERY`), the app routes to `/reset-password` and calls `updateUser({ password })`. |
-| Change password | Settings → Change password → same `/reset-password` page while signed in. |
+| Sign in / sign up | One button, **Continue with Google**: `auth.signInWithOAuth({ provider: 'google' })` with the PKCE flow and `prompt=select_account`. Google returns to `/`, where the client exchanges the code for a session. The first sign-in creates the account; `handle_new_user()` takes the name from Google's `full_name`/`name`. Before leaving, the app checks `/auth/v1/settings` and explains if the Google provider is off. |
+| Timezone | Google sends none, so the browser timezone is kept in `sessionStorage` across the redirect and set on a profile created in the last 15 minutes that is still on the UTC default. |
+| Cancelled sign-in | Supabase returns `?error_description=…`; the sign-in page shows it. |
+| Sign out | `signOut`; `onAuthStateChange` keeps tabs in sync and refreshes tokens. |
+| Demo mode | No Google: **Explore the demo** opens a browser-only account per name, seeded with example people. |
+| Email + password | Removed from the app (old `/signup`, `/forgot-password`, `/reset-password` links go to `/login`). `signUp`/`signIn` stay on the `DataStore` for the automated tests only. |
 
 ## Why the reminder engine is pure
 
@@ -81,7 +83,7 @@ See [email-reminders.md](email-reminders.md).
 
 | Path | Page |
 |---|---|
-| `/login`, `/signup`, `/forgot-password`, `/reset-password` | Auth |
+| `/login` | Sign in with Google (demo button in demo mode) |
 | `/` | Dashboard |
 | `/people` | People directory |
 | `/people/new`, `/people/:id/edit` | Add / edit contact |

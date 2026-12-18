@@ -104,11 +104,52 @@ const asGift = (row: GiftIdea): GiftIdea => ({
   priority_rating: (num(row.priority_rating) as GiftIdea['priority_rating']) ?? null,
 });
 
+/**
+ * Asks Supabase Auth whether the Google provider is on, so a misconfigured project shows a clear
+ * message here instead of a raw error page after the redirect. null = could not tell (go ahead).
+ */
+async function googleEnabled(url: string, key: string): Promise<boolean | null> {
+  if (!url) return null;
+  try {
+    const res = await fetch(`${url.replace(/\/$/, '')}/auth/v1/settings`, { headers: { apikey: key } });
+    if (!res.ok) return null;
+    const settings = (await res.json()) as { external?: Record<string, boolean> };
+    return typeof settings.external?.google === 'boolean' ? settings.external.google : null;
+  } catch {
+    return null;
+  }
+}
+
+const SIGNUP_TZ_KEY = 'circleback.signup_timezone';
+
+/** Kept across the Google redirect in this tab only. */
+function rememberSignupTimezone(timezone: string) {
+  try { sessionStorage.setItem(SIGNUP_TZ_KEY, timezone); } catch { /* storage blocked: account keeps UTC */ }
+}
+
+function takeSignupTimezone(): string | null {
+  try {
+    const tz = sessionStorage.getItem(SIGNUP_TZ_KEY);
+    sessionStorage.removeItem(SIGNUP_TZ_KEY);
+    return tz;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * True for an account created in the last 15 minutes that still has the database's UTC default:
+ * it was just made by a Google sign-in. Older accounts keep the timezone their owner chose.
+ */
+export function isNewDefaultProfile(profile: Pick<Profile, 'timezone' | 'created_at'>, timezone: string, now = Date.now()): boolean {
+  return profile.timezone === 'UTC' && timezone !== 'UTC'
+    && now - new Date(profile.created_at).getTime() < 15 * 60_000;
+}
+
 const EVENT_MAP: Partial<Record<AuthChangeEvent, AuthEvent>> = {
   INITIAL_SESSION: 'SIGNED_IN',
   SIGNED_IN: 'SIGNED_IN',
   SIGNED_OUT: 'SIGNED_OUT',
-  PASSWORD_RECOVERY: 'PASSWORD_RECOVERY',
   TOKEN_REFRESHED: 'UPDATED',
   USER_UPDATED: 'UPDATED',
 };
@@ -150,6 +191,28 @@ export function createSupabaseStore(url: string, key: string, client?: SupabaseC
       return () => data.subscription.unsubscribe();
     },
 
+    async signInWithGoogle(timezone) {
+      if ((await googleEnabled(url, key)) === false) {
+        throw new Error('Google sign-in is not turned on for this Supabase project yet. '
+          + 'Enable it under Authentication → Sign In / Providers → Google (see docs/supabase-setup.md).');
+      }
+      rememberSignupTimezone(timezone);
+      const { error } = await sb.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          // Google sends the browser back here; the client then finishes the sign-in from the URL.
+          redirectTo: `${origin()}/`,
+          // Always show Google's account chooser, so a shared computer does not pick the wrong account.
+          queryParams: { prompt: 'select_account' },
+        },
+      });
+      if (error) fail(error);
+    },
+
+    async signInDemo() {
+      throw new Error('The demo account exists only in demo mode (VITE_DATA_MODE=local).');
+    },
+
     async signUp(email, password, displayName, timezone) {
       const { data, error } = await sb.auth.signUp({
         email: email.trim(),
@@ -177,26 +240,23 @@ export function createSupabaseStore(url: string, key: string, client?: SupabaseC
       if (error) fail(error);
     },
 
-    async requestPasswordReset(email) {
-      const { error } = await sb.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: `${origin()}/reset-password`,
-      });
-      if (error) fail(error);
-    },
-
-    async updatePassword(password) {
-      const { error } = await sb.auth.updateUser({ password });
-      if (error) fail(error);
-    },
-
     // ── Profile & preferences
     async getProfile(userId) {
       const first = await sb.from('profiles').select('*').eq('id', userId).maybeSingle<Profile>();
       if (first.error) fail(first.error);
-      if (first.data) return first.data;
-      // Account created before the schema existed: let the database create the missing rows.
-      await ensureProfile();
-      return must(await sb.from('profiles').select('*').eq('id', userId).single<Profile>(), 'Profile');
+      let profile = first.data;
+      if (!profile) {
+        // Account created before the schema existed: let the database create the missing rows.
+        await ensureProfile();
+        profile = must(await sb.from('profiles').select('*').eq('id', userId).single<Profile>(), 'Profile');
+      }
+      const timezone = takeSignupTimezone();
+      if (timezone && isNewDefaultProfile(profile, timezone)) {
+        // Google cannot carry the browser's timezone into the new account, so set it on first load.
+        const updated = await sb.from('profiles').update({ timezone }).eq('id', userId).select('*').single<Profile>();
+        if (!updated.error && updated.data) profile = updated.data;
+      }
+      return profile;
     },
     async updateProfile(userId, patch) {
       const { display_name, timezone } = patch;

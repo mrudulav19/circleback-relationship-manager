@@ -12,12 +12,11 @@ function watchForProblems(page: Page): string[] {
   return problems;
 }
 
+/** Demo mode stands in for Google sign-in (Google's pages cannot be automated). */
 async function signUp(page: Page, name = 'Robin Tester') {
-  await page.goto('/signup');
+  await page.goto('/login');
   await page.getByLabel('Your name').fill(name);
-  await page.getByLabel('Email').fill(`e2e-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`);
-  await page.getByLabel('Password').fill('password-123');
-  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.getByRole('button', { name: 'Explore the demo' }).click();
   await expect(page).toHaveURL('/');
 }
 
@@ -42,7 +41,17 @@ test('serves the security headers Vercel adds', async ({ request }) => {
 test('signed-out visitors are sent to the login page', async ({ page }) => {
   await page.goto('/people');
   await expect(page).toHaveURL(/\/login$/);
-  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome to CircleBack' })).toBeVisible();
+  // No email and password form any more.
+  await expect(page.getByLabel('Password')).toHaveCount(0);
+  await expect(page.getByLabel('Email')).toHaveCount(0);
+});
+
+test('old email and password pages lead to the sign-in page', async ({ page }) => {
+  for (const path of ['/signup', '/forgot-password', '/reset-password']) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/login$/);
+  }
 });
 
 test('every page renders without errors, CSP violations or sideways scrolling', async ({ page }) => {

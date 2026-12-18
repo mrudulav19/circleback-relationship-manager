@@ -9,8 +9,9 @@ export function createSupabaseClient(url: string, key: string): SupabaseClient {
     auth: {
       persistSession: true,
       autoRefreshToken: true,
-      // Picks up the session from email confirmation and password reset links.
+      // Google sends the browser back with a one-time code; the client exchanges it for a session.
       detectSessionInUrl: true,
+      flowType: 'pkce',
     },
   });
 }

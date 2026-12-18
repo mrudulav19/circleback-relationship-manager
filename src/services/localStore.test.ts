@@ -212,3 +212,28 @@ describe('localStore in-app notifications (mirrors generate_notifications)', () 
   });
 });
 
+
+describe('localStore demo sign-in', () => {
+  beforeEach(() => (globalThis.localStorage as unknown as MemoryStorage).clear());
+
+  it('creates a seeded demo account on first use and returns to it for the same name', async () => {
+    const first = await localStore.signInDemo('  Robin  Tester ', 'Asia/Kolkata');
+    expect(first.email).toBe('robin-tester@demo.circleback.local');
+    expect((await localStore.getProfile(first.user_id)).display_name).toBe('Robin Tester');
+    expect((await localStore.getProfile(first.user_id)).timezone).toBe('Asia/Kolkata');
+    expect((await localStore.listContacts(first.user_id)).length).toBeGreaterThan(0);
+
+    await localStore.signOut();
+    const again = await localStore.signInDemo('robin tester', 'UTC');
+    expect(again.user_id).toBe(first.user_id);
+    expect(await localStore.getSession()).toEqual(again);
+
+    const other = await localStore.signInDemo('', 'UTC');
+    expect(other.user_id).not.toBe(first.user_id);
+    expect((await localStore.getProfile(other.user_id)).display_name).toBe('Demo user');
+  });
+
+  it('has no Google sign-in', async () => {
+    await expect(localStore.signInWithGoogle('UTC')).rejects.toThrow(/VITE_DATA_MODE=supabase/);
+  });
+});

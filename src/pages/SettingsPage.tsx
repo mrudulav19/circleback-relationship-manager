@@ -5,7 +5,7 @@ import type { BirthdayRule, RelationshipType, ReminderPreferences } from '@/type
 import { RELATIONSHIP_TYPES } from '@/types';
 import { useAppData } from '@/hooks/useAppData';
 import { useAuth } from '@/hooks/useAuth';
-import { Button, ButtonLink } from '@/components/ui/Button';
+import { Button } from '@/components/ui/Button';
 import { dataStore } from '@/services';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { Select, TextInput, Toggle } from '@/components/ui/Field';
@@ -241,9 +241,10 @@ export function SettingsPage() {
       </Card>
 
       <Card>
-        <CardHeader title="Account" subtitle={dataStore.mode === 'supabase' ? 'Secured by Supabase Auth.' : 'Demo mode: stored in this browser only.'} />
+        <CardHeader title="Account" subtitle={dataStore.mode === 'supabase'
+          ? `Signed in with Google as ${session?.email ?? ''}.`
+          : 'Demo mode: stored in this browser only.'} />
         <div className="flex flex-wrap gap-3">
-          <ButtonLink to="/reset-password" variant="secondary">Change password</ButtonLink>
           <Button variant="secondary" onClick={signOut}>Sign out</Button>
         </div>
       </Card>

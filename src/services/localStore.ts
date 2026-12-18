@@ -185,6 +185,22 @@ export const localStore: DataStore = {
     return () => window.removeEventListener('storage', onStorage);
   },
 
+  async signInWithGoogle() {
+    throw new Error('Google sign-in needs Supabase. Set VITE_DATA_MODE=supabase (see docs/supabase-setup.md).');
+  },
+
+  async signInDemo(displayName, timezone) {
+    const name = displayName.trim().replace(/\s+/g, ' ').slice(0, 80) || 'Demo user';
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'demo';
+    const key = `${slug}@demo.circleback.local`;
+    const accounts = read<Accounts>(KEY_ACCOUNTS, {});
+    const acct = accounts[key];
+    if (!acct) return (await localStore.signUp(key, uid(), name, timezone)).session!;
+    const session = { user_id: acct.user_id, email: key };
+    write(KEY_SESSION, session);
+    return delay(session);
+  },
+
   async signUp(email, password, displayName, timezone) {
     const accounts = read<Accounts>(KEY_ACCOUNTS, {});
     const key = email.trim().toLowerCase();
@@ -212,21 +228,6 @@ export const localStore: DataStore = {
 
   async signOut() {
     localStorage.removeItem(KEY_SESSION);
-    return delay(undefined);
-  },
-
-  async requestPasswordReset() {
-    // Demo mode cannot send email. Use VITE_DATA_MODE=supabase for real reset emails.
-    return delay(undefined);
-  },
-
-  async updatePassword(password) {
-    const session = read<Session | null>(KEY_SESSION, null);
-    if (!session) throw new Error('Sign in first.');
-    if (password.length < 8) throw new Error('Password must be at least 8 characters.');
-    const accounts = read<Accounts>(KEY_ACCOUNTS, {});
-    accounts[session.email] = { user_id: session.user_id, password };
-    write(KEY_ACCOUNTS, accounts);
     return delay(undefined);
   },
 

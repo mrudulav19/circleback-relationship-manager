@@ -4,7 +4,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { LogoMark } from '@/components/ui/Logo';
 import { Button } from '@/components/ui/Button';
-import { AuthPage, ForgotPasswordPage, ResetPasswordPage } from '@/pages/AuthPage';
+import { AuthPage } from '@/pages/AuthPage';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { PeoplePage } from '@/pages/PeoplePage';
 import { ContactFormPage } from '@/pages/ContactFormPage';
@@ -48,11 +48,9 @@ function DataGate() {
 }
 
 function RequireAuth() {
-  const { session, loading, recovering } = useAuth();
+  const { session, loading } = useAuth();
   if (loading) return <Splash />;
   if (!session) return <Navigate to="/login" replace />;
-  // A reset-password link signs the user in; make them choose a new password first.
-  if (recovering) return <Navigate to="/reset-password" replace />;
   return (
     <AppDataProvider>
       <DataGate />
@@ -63,10 +61,11 @@ function RequireAuth() {
 export default function App() {
   return (
     <Routes>
-      <Route path="/login" element={<AuthPage mode="login" />} />
-      <Route path="/signup" element={<AuthPage mode="signup" />} />
-      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-      <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/login" element={<AuthPage />} />
+      {/* Old email and password pages: sign-in is with Google now. */}
+      {['/signup', '/forgot-password', '/reset-password'].map((path) => (
+        <Route key={path} path={path} element={<Navigate to="/login" replace />} />
+      ))}
       <Route element={<RequireAuth />}>
         <Route element={<AppLayout />}>
           <Route index element={<DashboardPage />} />

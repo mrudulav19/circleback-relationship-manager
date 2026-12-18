@@ -34,16 +34,38 @@ Dashboard → **Authentication → URL Configuration**:
 | Site URL | `http://localhost:5173` while developing (your Vercel URL later) |
 | Redirect URLs | `http://localhost:5173/**` and, once deployed, `https://<your-app>.vercel.app/**` |
 
-These are where confirmation and password-reset links send people back to.
+These are the only places Google sign-in may send people back to.
 
-Email confirmation (**Authentication → Sign In / Providers → Email → Confirm email**) is on by
-default. Keep it on: CircleBack shows a "Check your inbox" screen after sign-up. Supabase's
-built-in email sender is rate-limited on the free plan (a few emails per hour) and meant for
-testing; connect your own SMTP (e.g. Resend) under **Authentication → Emails → SMTP** before inviting real users.
+### 3b. Turn on Sign in with Google
 
-### 4. Branded emails
+CircleBack signs people in with their Google account only (no passwords). One-time setup:
 
-`supabase/templates/` holds CircleBack-styled auth emails (cream, lavender and sage, matching the app).
+1. **Google Cloud Console** ([console.cloud.google.com](https://console.cloud.google.com)), any project:
+   - **APIs & Services → OAuth consent screen** (Google Auth Platform → Branding): app name
+     `CircleBack`, your support email. Audience: **External**. Scopes: the default
+     `openid`, `.../auth/userinfo.email`, `.../auth/userinfo.profile` are all CircleBack needs.
+     While the app is in *Testing*, add your own Google address under **Test users**
+     (or press **Publish app** so anyone can sign in).
+   - **APIs & Services → Credentials → Create credentials → OAuth client ID**, type **Web application**:
+     - Authorized JavaScript origins: `http://localhost:5173` and, once deployed, `https://<your-app>.vercel.app`
+     - Authorized redirect URIs: `https://<project-ref>.supabase.co/auth/v1/callback`
+       (Supabase shows this exact URL as **Callback URL** on its Google provider page)
+   - Copy the **Client ID** and **Client secret**.
+2. **Supabase dashboard → Authentication → Sign In / Providers → Google**: enable it, paste the
+   Client ID and Client secret, **Save**.
+3. Recommended: **Sign In / Providers → Email** → turn off **Allow new users to sign up**, so nobody can
+   create a password account through the API. (The app has no password form any more.)
+
+The first Google sign-in creates the CircleBack account: the profile takes the Google name and
+the browser's timezone (changeable in Settings). If you already had an email + password account
+with the same Gmail address, Supabase links Google to it automatically, so your data stays.
+
+If the Google provider is still off, the sign-in button says so instead of leaving the app.
+
+### 4. Branded emails (optional)
+
+With Google sign-in Supabase no longer sends sign-up or password emails, so this step is only
+needed if you turn email sign-in back on. `supabase/templates/` holds CircleBack-styled auth emails (cream, lavender and sage, matching the app).
 The local stack uses them automatically. A hosted project needs them pasted once:
 
 1. Dashboard → **Authentication → Emails** (Templates).

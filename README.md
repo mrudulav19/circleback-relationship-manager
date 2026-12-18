@@ -95,8 +95,8 @@ cp .env.example .env        # demo mode needs no real values
 npm run dev                 # http://localhost:5173
 ```
 
-**Demo mode** (`VITE_DATA_MODE=local`, the default): create an account with any email and an
-8+ character password. Demo accounts are seeded with fictional people positioned around today's
+**Demo mode** (`VITE_DATA_MODE=local`, the default): type a name and press **Explore the demo**
+(Google sign-in needs Supabase). Demo accounts are seeded with fictional people positioned around today's
 date, so every screen has something to show. Data stays in this browser.
 
 **Supabase mode**: create a free Supabase project, apply the migrations and set three variables.
@@ -115,7 +115,9 @@ VITE_SUPABASE_URL=https://<project-ref>.supabase.co
 VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 ```
 
-Then add `http://localhost:5173/**` under Authentication → URL Configuration → Redirect URLs.
+Then add `http://localhost:5173/**` under Authentication → URL Configuration → Redirect URLs, and
+turn on **Sign in with Google** (a Google OAuth client, 5 minutes: [docs/supabase-setup.md](docs/supabase-setup.md#3b-turn-on-sign-in-with-google)).
+People sign in with their Google account only; there are no passwords.
 
 | Command | What it does |
 |---|---|
@@ -214,7 +216,7 @@ Also tested: leap-day birthdays, year rollover, timezone-aware "today", dedupe k
 
 ## Known limitations
 
-- **Demo mode** keeps accounts and data in the browser's `localStorage` and does **not** store passwords securely. It exists so the UI can be explored without a backend. Use Supabase mode for real data.
+- **Demo mode** keeps accounts and data in the browser's `localStorage` and has no real sign-in (anyone using the browser can open the demo accounts). It exists so the UI can be explored without a backend. Use Supabase mode for real data.
 - Reminder emails need a Resend account and the steps in [Scheduled reminders and email](docs/email-reminders.md). Without a verified domain Resend only delivers to your own address, so the setup restricts sending to it (`EMAIL_ALLOWED_RECIPIENTS`). Demo mode never sends email.
 - `sent` means Resend accepted the email; bounces and opens (Resend webhooks) are not tracked.
 - The schedule runs hourly, so a daily email arrives within the hour after the chosen time.

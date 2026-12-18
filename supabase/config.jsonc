@@ -415,6 +415,18 @@
         "skip_nonce_check": false,
         // If enabled, it will allow the user to successfully authenticate when the provider does not return an email address.
         "email_optional": false
+      },
+      // Sign in with Google (the app's only sign-in). Off locally unless you set the two variables
+      // below (a Google OAuth client, see docs/supabase-setup.md) and flip "enabled" to true.
+      // The hosted project is configured in the dashboard, not from this file.
+      "google": {
+        "enabled": false,
+        "client_id": "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)",
+        "secret": "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)",
+        "redirect_uri": "",
+        "url": "",
+        "skip_nonce_check": true,
+        "email_optional": false
       }
     },
 

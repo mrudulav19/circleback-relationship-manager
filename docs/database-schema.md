@@ -67,7 +67,7 @@ partial `notifications (user_id, due_on desc, created_at desc) where in_app` (no
 
 | Trigger | What it does |
 |---|---|
-| `on_auth_user_created` | Creates `profiles` + `reminder_preferences`. Display name and timezone come from signup metadata; invalid timezones fall back to UTC. |
+| `on_auth_user_created` | Creates `profiles` + `reminder_preferences`. Display name comes from signup metadata (`display_name`, or Google's `full_name` / `name`, else the email prefix); timezone from metadata, else UTC (the app then sets the browser timezone for new Google accounts). |
 | `on_auth_user_email_changed` | Keeps `profiles.email` in sync. |
 | `interactions_after_change` | After insert, update or delete: recomputes `last_contacted_at = greatest(last_contacted_manual, latest interaction)` for the old and new contact (`refresh_last_contacted()`); on insert, or when moved to another person, completes that person's open `checkin_overdue` notifications. Replaces the Phase 2 insert/delete triggers. |
 | `interactions_validate` | Before insert/update: trims notes, rejects future dates (`23514`, `interactions_occurred_on_not_future`). |

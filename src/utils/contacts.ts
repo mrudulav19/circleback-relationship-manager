@@ -3,6 +3,7 @@ import { CLOSENESS_LEVELS, RELATIONSHIP_TYPES } from '@/types';
 import type { CheckInInfo } from './checkins';
 import { getUpcomingBirthday } from './birthdays';
 import { isLeapYear, isValidMonthDay, parseISODate } from './dates';
+import { toE164 } from './phone';
 
 /**
  * People Directory rules: validation, normalisation, search, filtering and sorting.
@@ -24,8 +25,11 @@ export const CONTACT_LIMITS = {
 } as const;
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-/** Digits, spaces and the usual phone punctuation; at least 3 digits. Mirrors contacts_phone_format. */
-const PHONE_RE = /^\+?[0-9 ().\-/]*$/;
+
+export const PHONE_ERRORS = {
+  required: 'Add a phone number',
+  invalid: 'Enter a valid phone number with its country code, like +91 98765 43210',
+} as const;
 
 export type ContactErrors = Partial<Record<keyof ContactInput, string>>;
 
@@ -58,14 +62,26 @@ export function normalizeContactPatch(patch: Partial<ContactInput>): Partial<Con
   const out: Partial<ContactInput> = { ...patch };
   if (patch.full_name !== undefined) out.full_name = patch.full_name.replace(/\s+/g, ' ').trim();
   if (patch.email !== undefined) out.email = patch.email?.trim().toLowerCase() || null;
-  if (patch.phone !== undefined) out.phone = patch.phone?.replace(/\s+/g, ' ').trim() || null;
+  if (patch.phone !== undefined) {
+    // Valid international numbers are stored in E.164; anything else is kept (trimmed) so validation can explain it.
+    const p = patch.phone?.replace(/\s+/g, ' ').trim() || null;
+    out.phone = p && (toE164(p) ?? p);
+  }
   if (patch.interests !== undefined) out.interests = normalizeInterests(patch.interests);
   if (patch.notes !== undefined) out.notes = patch.notes.trim();
   return out;
 }
 
-/** Returns field errors for a contact; an empty object means it is valid. */
-export function validateContact(input: ContactInput, today: ISODate): ContactErrors {
+/**
+ * Returns field errors for a contact; an empty object means it is valid.
+ *
+ * The phone number is required and must be a valid international number in E.164
+ * (normalizeContactPatch converts typed numbers). `previous` is the saved contact when
+ * updating: a number saved before phone numbers became required is left alone until it is
+ * changed, exactly like the contacts_phone_rules trigger. The contact form never passes
+ * `previous`, so editing a person always asks for a valid number.
+ */
+export function validateContact(input: ContactInput, today: ISODate, previous?: Pick<Contact, 'phone'>): ContactErrors {
   const e: ContactErrors = {};
   const L = CONTACT_LIMITS;
   const currentYear = parseISODate(today).year;
@@ -79,11 +95,12 @@ export function validateContact(input: ContactInput, today: ISODate): ContactErr
   if (input.email) {
     if (input.email.length > L.emailMax || !EMAIL_RE.test(input.email.trim())) e.email = 'Enter a valid email, like name@example.com';
   }
-  if (input.phone) {
-    const p = input.phone.trim();
-    const digits = p.replace(/\D/g, '').length;
-    if (p.length > L.phoneMax) e.phone = `Keep it under ${L.phoneMax} characters`;
-    else if (!PHONE_RE.test(p) || digits < 3) e.phone = 'Use digits, spaces and + ( ) - . / only';
+  const phoneUnchanged = previous !== undefined && (input.phone ?? null) === (previous.phone ?? null);
+  if (!phoneUnchanged) {
+    const p = input.phone?.trim() ?? '';
+    if (!p) e.phone = PHONE_ERRORS.required;
+    else if (p.length > L.phoneMax) e.phone = `Keep it under ${L.phoneMax} characters`;
+    else if (toE164(p) !== p) e.phone = PHONE_ERRORS.invalid;
   }
 
   const { birthday_month: m, birthday_day: d, birth_year: y } = input;
@@ -113,8 +130,8 @@ export function validateContact(input: ContactInput, today: ISODate): ContactErr
 }
 
 /** Throws a readable error if the contact is invalid. Used by the stores as a last line of defence. */
-export function assertValidContact(input: ContactInput, today: ISODate): void {
-  const errors = validateContact(input, today);
+export function assertValidContact(input: ContactInput, today: ISODate, previous?: Pick<Contact, 'phone'>): void {
+  const errors = validateContact(input, today, previous);
   const first = Object.values(errors)[0];
   if (first) throw new Error(first);
 }

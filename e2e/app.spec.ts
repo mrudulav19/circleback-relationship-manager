@@ -21,6 +21,9 @@ async function signUp(page: Page, name = 'Robin Tester') {
   await expect(page).toHaveURL('/');
 }
 
+/** The phone number field (the country picker sits next to it). */
+const phoneInput = (page: Page) => page.getByRole('textbox', { name: 'Phone' });
+
 const isoDaysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
 test('serves the security headers Vercel adds', async ({ request }) => {
@@ -48,6 +51,7 @@ test('every page renders without errors, CSP violations or sideways scrolling', 
   // A very long unbroken name must wrap or truncate, never push the layout sideways.
   await page.goto('/people/new');
   await page.getByLabel('Full name').fill(`Wolfeschlegelsteinhausenbergerdorff${'x'.repeat(60)}`);
+  await phoneInput(page).fill('+44 20 7946 0958');
   await page.getByLabel('Last contacted').fill(isoDaysAgo(90));
   await page.getByRole('button', { name: 'Add person' }).click();
   await expect(page).toHaveURL(/\/people\/[0-9a-f-]{36}$/);
@@ -76,6 +80,7 @@ test('scenario 1 + 5 in the UI: overdue person, log a call, back on track', asyn
 
   await page.goto('/people/new');
   await page.getByLabel('Full name').fill('Ava Overdue');
+  await phoneInput(page).fill('+1 201 555 0123');
   await page.getByLabel('Last contacted').fill(isoDaysAgo(35));
   await page.getByLabel(/Check in every/).fill('30');
   await page.getByRole('button', { name: 'Add person' }).click();
@@ -101,6 +106,7 @@ test('scenario 7 in the UI: a second account sees none of the first account\'s p
   await signUp(alice, 'Alice');
   await alice.goto('/people/new');
   await alice.getByLabel('Full name').fill('Only Alice Knows');
+  await phoneInput(alice).fill('+61 4 1234 5678');
   await alice.getByRole('button', { name: 'Add person' }).click();
   await expect(alice.getByRole('heading', { level: 1 })).toHaveText('Only Alice Knows');
   const aliceProfile = alice.url();
@@ -130,4 +136,138 @@ test('keyboard: Escape closes dialogs and the mobile menu', async ({ page, isMob
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: 'Menu' })).toHaveCount(0);
   }
+});
+
+test('phone numbers: required, validated, international, then Call and Copy on the profile', async ({ page, context, isMobile }) => {
+  const problems = watchForProblems(page);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await signUp(page);
+  await page.goto('/people/new');
+  await page.getByLabel('Full name').fill('Priya Caller');
+
+  // 1. Cannot be saved without a phone number.
+  await page.getByRole('button', { name: 'Add person' }).click();
+  await expect(page.getByText('Add a phone number')).toBeVisible();
+  await expect(page).toHaveURL(/\/people\/new$/);
+
+  // 2. An invalid number shows an error.
+  await page.getByLabel('Country calling code').selectOption('IN');
+  await phoneInput(page).fill('12345');
+  await page.getByRole('button', { name: 'Add person' }).click();
+  await expect(page.getByText(/doesn't look like a valid India number/)).toBeVisible();
+  await expect(page).toHaveURL(/\/people\/new$/);
+
+  // 3. A valid number is accepted: national digits with the chosen country code.
+  await phoneInput(page).fill('98765 43210');
+  await expect(page.getByText('Saved as +91 98765 43210')).toBeVisible();
+  await page.getByRole('button', { name: 'Add person' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Priya Caller');
+
+  await expect(page.getByTestId('phone-number')).toHaveText('+91 98765 43210');
+  await expect(page.getByTestId('phone-country')).toContainText('India');
+  await expect(page.getByTestId('phone-country')).toContainText('Country code +91');
+
+  // 4. Copy number puts the E.164 number on the clipboard and confirms it.
+  await page.getByRole('button', { name: 'Copy number' }).click();
+  await expect(page.getByText('Number copied to the clipboard.')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('+919876543210');
+
+  // Editing applies the same validation, and an international number moves the country picker.
+  await page.getByRole('link', { name: 'Edit' }).click();
+  await expect(phoneInput(page)).toHaveValue('098765 43210');
+  await phoneInput(page).fill('');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Add a phone number')).toBeVisible();
+  await phoneInput(page).fill('+44 20 7946 0958');
+  await expect(page.getByLabel('Country calling code')).toHaveValue('GB');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByTestId('phone-number')).toHaveText('+44 20 7946 0958');
+  // 5. Call is a semantic tel: link with the E.164 number; nothing is dialled automatically.
+  const call = page.getByRole('link', { name: /^Call Priya Caller/ });
+  await expect(call).toHaveAttribute('href', 'tel:+442079460958');
+  if (!isMobile) {
+    // Headless Chromium has no calling app: the page must stay put and offer to log the call.
+    await call.click();
+    await expect(page).toHaveURL(/\/people\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole('button', { name: 'Log this call' })).toBeVisible();
+  }
+
+  expect(problems.filter((p) => !p.includes('tel:'))).toEqual([]);
+});
+
+test('gift ratings and shopping links: rate, re-rate, sort, search and persist', async ({ page, context }) => {
+  const problems = watchForProblems(page);
+  await signUp(page);
+  await page.goto('/people/new');
+  await page.getByLabel('Full name').fill('Best Friend');
+  await phoneInput(page).fill('+91 98765 43210');
+  await page.getByRole('button', { name: 'Add person' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Best Friend');
+
+  const addGift = async (name: string, stars: number) => {
+    await page.getByRole('button', { name: 'Add idea' }).click();
+    const dialog = page.getByRole('dialog', { name: 'New gift idea' });
+    await dialog.getByLabel('Gift', { exact: true }).fill(name);
+    // The rating has no default: saving without one is refused.
+    await dialog.getByRole('button', { name: 'Add gift' }).click();
+    await expect(dialog.getByText('Choose a star rating.')).toBeVisible();
+    await dialog.getByRole('radio', { name: new RegExp(`^${stars} stars?:`) }).click();
+    await dialog.getByRole('button', { name: 'Add gift' }).click();
+    await expect(dialog).toBeHidden();
+  };
+  await addGift('Silver bracelet', 2);
+  await addGift('Kindle Paperwhite', 5);
+  await addGift('Rock & Roll "Hits" #1', 3);
+
+  const card = (name: string) => page.getByTestId('gift-item').filter({ hasText: name });
+  // Five-star gift saved, highest rated first.
+  await expect(card('Kindle Paperwhite').getByTestId('gift-rating')).toHaveAttribute('data-rating', '5');
+  await expect(page.getByTestId('gift-item').first()).toContainText('Kindle Paperwhite');
+
+  // Shopping links come from the saved name, encoded, opening safely in a new tab.
+  const amazon = card('Kindle Paperwhite').getByRole('link', { name: /Search Amazon India/ });
+  const flipkart = card('Kindle Paperwhite').getByRole('link', { name: /Search Flipkart/ });
+  await expect(amazon).toHaveAttribute('href', 'https://www.amazon.in/s?k=Kindle%20Paperwhite');
+  await expect(flipkart).toHaveAttribute('href', 'https://www.flipkart.com/search?q=Kindle%20Paperwhite');
+  for (const link of [amazon, flipkart]) {
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  }
+  await expect(card('Rock & Roll').getByRole('link', { name: /Search Amazon India/ }))
+    .toHaveAttribute('href', 'https://www.amazon.in/s?k=Rock%20%26%20Roll%20%22Hits%22%20%231');
+  await expect(card('Rock & Roll').getByRole('link', { name: /Search Flipkart/ }))
+    .toHaveAttribute('href', 'https://www.flipkart.com/search?q=Rock%20%26%20Roll%20%22Hits%22%20%231');
+
+  // Clicking a shopping link opens a new tab (the store itself is not loaded in tests).
+  await context.route(/amazon\.in|flipkart\.com/, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>store</title>' }));
+  const [popup] = await Promise.all([page.waitForEvent('popup'), amazon.click()]);
+  expect(popup.url()).toBe('https://www.amazon.in/s?k=Kindle%20Paperwhite');
+  await popup.close();
+
+  // Change a rating from two to five stars on the card.
+  await card('Silver bracelet').getByRole('radio', { name: /^5 stars:/ }).click();
+  await expect(card('Silver bracelet').getByTestId('gift-rating')).toHaveAttribute('data-rating', '5');
+
+  // Ratings persist after a refresh.
+  await page.reload();
+  await expect(card('Silver bracelet').getByTestId('gift-rating')).toHaveAttribute('data-rating', '5');
+  await expect(card('Kindle Paperwhite').getByTestId('gift-rating')).toHaveAttribute('data-rating', '5');
+
+  // Gift Planner: sorted by rating, filters by stars and status, search.
+  await page.goto('/gifts');
+  // Demo accounts start with sample gifts: look at this person's.
+  await page.getByLabel('Filter by person').selectOption({ label: 'Best Friend' });
+  const names = () => page.getByTestId('gift-item').locator('p.font-medium').allTextContents();
+  await expect.poll(names).toEqual(['Kindle Paperwhite', 'Silver bracelet', 'Rock & Roll "Hits" #1']);
+  await page.getByLabel('Filter by star rating').selectOption('3');
+  await expect.poll(names).toEqual(['Rock & Roll "Hits" #1']);
+  await page.getByLabel('Filter by star rating').selectOption('');
+  await page.getByLabel('Sort gifts').selectOption('newest');
+  await expect.poll(names).toEqual(['Rock & Roll "Hits" #1', 'Kindle Paperwhite', 'Silver bracelet']);
+  await page.getByLabel('Filter by purchase status').selectOption('purchased');
+  await expect(page.getByTestId('gift-item')).toHaveCount(0);
+  await page.getByLabel('Filter by purchase status').selectOption('');
+  await page.getByLabel('Search gifts').fill('kindle');
+  await expect.poll(names).toEqual(['Kindle Paperwhite']);
+  expect(problems).toEqual([]);
 });

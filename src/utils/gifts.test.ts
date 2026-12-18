@@ -6,6 +6,7 @@ import { addDays } from './dates';
 import {
   applyStatusDates, giftCountsForBirthday, giftHistory, giftPreparation, giftPreparationList, nameList,
   normalizeGiftPatch, previousBirthday, searchGifts, sumPrices, validateGift,
+  filterGifts, recommendationTiers, sortGifts,
 } from './gifts';
 import { generateReminders } from './reminders';
 
@@ -24,13 +25,13 @@ function gift(over: Partial<GiftIdea> = {}): GiftIdea {
   n += 1;
   return {
     id: `g${n}`, user_id: 'u1', contact_id: 'c1', name: `Gift ${n}`, description: '', estimated_price: null, status: 'idea',
-    notes: '', occasion_date: null, purchased_on: null, given_on: null,
+    notes: '', occasion_date: null, purchased_on: null, given_on: null, priority_rating: 3,
     created_at: `2026-01-${String(n % 28 + 1).padStart(2, '0')}T10:00:00Z`, updated_at: '2026-01-01T10:00:00Z', ...over,
   };
 }
 
 const input = (over: Partial<GiftInput> = {}): GiftInput => ({
-  contact_id: 'c1', name: 'Glaze sampler', description: '', estimated_price: 45, status: 'idea', notes: '', occasion_date: null, ...over,
+  contact_id: 'c1', name: 'Glaze sampler', description: '', estimated_price: 45, status: 'idea', notes: '', occasion_date: null, priority_rating: 4, ...over,
 });
 
 const prefs: ReminderPreferences = {
@@ -220,5 +221,71 @@ describe('history, totals and search', () => {
     expect(nameList([{ name: 'A' }])).toBe('A');
     expect(nameList([{ name: 'A' }, { name: 'B' }])).toBe('A and B');
     expect(nameList([{ name: 'A' }, { name: 'B' }, { name: 'C' }, { name: 'D' }])).toBe('A, B and 2 more');
+  });
+});
+
+describe('star ratings', () => {
+  it('requires a rating between 1 and 5 for a new gift', () => {
+    expect(validateGift(input({ priority_rating: 5 }), TODAY)).toEqual({});
+    expect(validateGift(input({ priority_rating: null }), TODAY).priority_rating).toBe('Choose a star rating.');
+    expect(validateGift(input({ priority_rating: 0 as never }), TODAY).priority_rating).toBe('Choose between 1 and 5 stars.');
+    expect(validateGift(input({ priority_rating: 6 as never }), TODAY).priority_rating).toBe('Choose between 1 and 5 stars.');
+    expect(validateGift(input({ priority_rating: 2.5 as never }), TODAY).priority_rating).toBe('Choose between 1 and 5 stars.');
+  });
+
+  it('lets a gift saved before ratings existed stay unrated until it is rated', () => {
+    expect(validateGift(input({ priority_rating: null }), TODAY, { priority_rating: null })).toEqual({});
+    expect(validateGift(input({ priority_rating: null }), TODAY, { priority_rating: 4 }).priority_rating).toBe('Choose a star rating.');
+  });
+
+  const rated = [
+    gift({ name: 'Two', priority_rating: 2, estimated_price: 10, created_at: '2026-01-05T00:00:00Z' }),
+    gift({ name: 'Five', priority_rating: 5, estimated_price: 90, created_at: '2026-01-01T00:00:00Z' }),
+    gift({ name: 'Unrated', priority_rating: null, estimated_price: null, created_at: '2026-01-09T00:00:00Z' }),
+    gift({ name: 'Four', priority_rating: 4, status: 'purchased', estimated_price: 40, created_at: '2026-01-03T00:00:00Z' }),
+    gift({ name: 'Five newer', priority_rating: 5, estimated_price: 20, created_at: '2026-01-07T00:00:00Z' }),
+  ];
+  const names = (xs: GiftIdea[]) => xs.map((g) => g.name);
+
+  it('sorts highest rated first, newest first among equals, unrated last', () => {
+    expect(names(sortGifts(rated, 'rating'))).toEqual(['Five newer', 'Five', 'Four', 'Two', 'Unrated']);
+    expect(names(sortGifts(rated, 'newest'))).toEqual(['Unrated', 'Five newer', 'Two', 'Four', 'Five']);
+    expect(names(sortGifts(rated, 'price'))).toEqual(['Two', 'Five newer', 'Four', 'Five', 'Unrated']);
+  });
+
+  it('filters by star rating and purchase status', () => {
+    expect(names(filterGifts(rated, { rating: '5', status: '' }))).toEqual(['Five', 'Five newer']);
+    expect(names(filterGifts(rated, { rating: 'unrated', status: '' }))).toEqual(['Unrated']);
+    expect(names(filterGifts(rated, { rating: '', status: 'purchased' }))).toEqual(['Four']);
+    expect(names(filterGifts(rated, { rating: '4', status: 'idea' }))).toEqual([]);
+    expect(filterGifts(rated, { rating: '', status: '' })).toHaveLength(5);
+  });
+
+  it('groups birthday recommendations: 5 stars top, 4 strong, 3 other, 1-2 and unrated last', () => {
+    const tiers = recommendationTiers([...rated, gift({ name: 'Three', priority_rating: 3 })]);
+    expect(tiers.map((t) => [t.key, names(t.gifts)])).toEqual([
+      ['top', ['Five newer', 'Five']],
+      ['strong', ['Four']],
+      ['other', ['Three']],
+      ['lower', ['Two', 'Unrated']],
+    ]);
+    expect(recommendationTiers([gift({ priority_rating: 3 })]).map((t) => t.key)).toEqual(['other']);
+  });
+
+  it('never changes a gift while ranking it', () => {
+    const before = JSON.stringify(rated);
+    sortGifts(rated, 'rating');
+    recommendationTiers(rated);
+    expect(JSON.stringify(rated)).toBe(before);
+  });
+
+  it('gift preparation lists the highest-rated ideas first', () => {
+    const c = contact({ ...bdayIn(5) });
+    const prep = giftPreparation(c, [
+      gift({ name: 'Low', priority_rating: 1, created_at: '2026-01-01T00:00:00Z' }),
+      gift({ name: 'Top', priority_rating: 5, created_at: '2026-01-02T00:00:00Z' }),
+      gift({ name: 'Mid', priority_rating: 3, created_at: '2026-01-03T00:00:00Z' }),
+    ], [], TODAY)!;
+    expect(names(prep.ideas)).toEqual(['Top', 'Mid', 'Low']);
   });
 });

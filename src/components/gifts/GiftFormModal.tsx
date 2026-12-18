@@ -1,6 +1,6 @@
 import { CakeSlice, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import type { Contact, GiftIdea, GiftInput, GiftStatus } from '@/types';
+import type { Contact, GiftIdea, GiftInput, GiftRating, GiftStatus } from '@/types';
 import { GIFT_STATUSES } from '@/types';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
@@ -9,6 +9,8 @@ import { getUpcomingBirthday } from '@/utils/birthdays';
 import { formatDate } from '@/utils/dates';
 import { GIFT_LIMITS, normalizeGiftPatch, validateGift, type GiftErrors } from '@/utils/gifts';
 import { GIFT_STATUS_LABELS } from '@/utils/labels';
+import { ShoppingLinks } from './ShoppingLinks';
+import { StarRating } from './StarRating';
 
 interface Props {
   open: boolean;
@@ -34,11 +36,13 @@ interface FormState {
   occasion_date: string;
   purchased_on: string;
   given_on: string;
+  /** No default: the user picks the rating. */
+  priority_rating: GiftRating | null;
 }
 
 const empty = (contactId = ''): FormState => ({
   contact_id: contactId, name: '', description: '', estimated_price: '', status: 'idea', notes: '',
-  occasion_date: '', purchased_on: '', given_on: '',
+  occasion_date: '', purchased_on: '', given_on: '', priority_rating: null,
 });
 
 export function GiftFormModal({ open, onClose, contacts, contactId, defaultContactId, initial, today, onSubmit }: Props) {
@@ -58,6 +62,7 @@ export function GiftFormModal({ open, onClose, contacts, contactId, defaultConta
             contact_id: initial.contact_id, name: initial.name, description: initial.description,
             estimated_price: initial.estimated_price?.toString() ?? '', status: initial.status, notes: initial.notes,
             occasion_date: initial.occasion_date ?? '', purchased_on: initial.purchased_on ?? '', given_on: initial.given_on ?? '',
+            priority_rating: initial.priority_rating,
           }
         : empty(contactId ?? defaultContactId),
     );
@@ -76,6 +81,7 @@ export function GiftFormModal({ open, onClose, contacts, contactId, defaultConta
       contact_id: form.contact_id, name: form.name, description: form.description,
       estimated_price: price,
       status: form.status, notes: form.notes, occasion_date: form.occasion_date || null,
+      priority_rating: form.priority_rating,
       // Left blank: the data store uses today. Not sent for statuses that have no such date.
       purchased_on: showPurchased ? form.purchased_on || null : null,
       given_on: showGiven ? form.given_on || null : null,
@@ -107,6 +113,26 @@ export function GiftFormModal({ open, onClose, contacts, contactId, defaultConta
         )}
         <TextInput label="Gift" name="gift_name" value={form.name} error={errors.name} maxLength={GIFT_LIMITS.nameMax}
           onChange={(e) => set('name', e.target.value)} placeholder="e.g. Handmade glaze sampler" autoFocus />
+        {form.name.trim() && (
+          <div className="-mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-400">
+            <span>Look it up:</span>
+            <ShoppingLinks giftName={form.name} />
+          </div>
+        )}
+        <div>
+          <p className="mb-1.5 flex items-baseline justify-between text-sm font-medium text-ink-700" id="gift_rating_label">
+            Priority <span className="text-xs font-normal text-ink-400">required</span>
+          </p>
+          <StarRating
+            value={form.priority_rating}
+            onChange={(r) => { set('priority_rating', r); setErrors((x) => ({ ...x, priority_rating: undefined })); }}
+            label="Priority rating"
+            describedBy={errors.priority_rating ? 'gift_rating_error' : undefined}
+            size={26}
+            showLabel
+          />
+          {errors.priority_rating && <p id="gift_rating_error" className="mt-1 text-xs text-rose-700">{errors.priority_rating}</p>}
+        </div>
         <TextArea label="Description" hint="optional" name="gift_description" rows={2} value={form.description} error={errors.description}
           maxLength={GIFT_LIMITS.descriptionMax} onChange={(e) => set('description', e.target.value)} />
         <div className="grid grid-cols-2 gap-4">

@@ -33,7 +33,7 @@ function birthdayIn(daysAway: number): Pick<ContactInput, 'birthday_month' | 'bi
 }
 
 const person = (over: Partial<ContactInput> = {}): ContactInput => ({
-  full_name: 'Sam Example', relationship_type: 'friend', closeness_level: 3, email: null, phone: null,
+  full_name: 'Sam Example', relationship_type: 'friend', closeness_level: 3, email: null, phone: '+919876543210',
   birthday_month: null, birthday_day: null, birth_year: null, last_contacted_at: null, checkin_interval_days: 30,
   interests: [], notes: '', ...over,
 });
@@ -79,7 +79,7 @@ describe('spec test scenarios (demo store)', () => {
   it('3. a best friend\'s birthday tomorrow brings a gift preparation reminder that names the idea', async () => {
     const c = await store.createContact(uid, person({ full_name: 'Gil Bestie', relationship_type: 'close_friend', ...birthdayIn(1) }));
     await store.createGift(uid, {
-      contact_id: c.id, name: 'Pottery class', description: '', estimated_price: 40, status: 'idea', notes: '', occasion_date: null,
+      contact_id: c.id, name: 'Pottery class', description: '', estimated_price: 40, status: 'idea', notes: '', occasion_date: null, priority_rating: 5,
     });
     const [n] = ofType(await store.refreshNotifications(uid), c.id, 'gift_preparation');
     expect(n.title).toBe("Get Gil's gift ready");
@@ -127,7 +127,7 @@ describe('spec test scenarios (demo store)', () => {
     const aliceContact = await store.createContact(alice, person({ full_name: 'Alice Friend' }));
     await store.logInteraction(alice, { contact_id: aliceContact.id, type: 'message', occurred_on: TODAY, notes: '' });
     await store.createGift(alice, {
-      contact_id: aliceContact.id, name: 'Book', description: '', estimated_price: null, status: 'idea', notes: '', occasion_date: null,
+      contact_id: aliceContact.id, name: 'Book', description: '', estimated_price: null, status: 'idea', notes: '', occasion_date: null, priority_rating: 5,
     });
 
     // Demo accounts start with fictional example people, so compare by owner and id.

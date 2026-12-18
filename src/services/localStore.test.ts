@@ -20,7 +20,7 @@ const { localStore } = await import('./localStore');
 
 const TODAY = todayInTimeZone('UTC');
 const person = (over: Partial<ContactInput> = {}): ContactInput => ({
-  full_name: 'Noor Example', relationship_type: 'friend', closeness_level: 3, email: null, phone: null,
+  full_name: 'Noor Example', relationship_type: 'friend', closeness_level: 3, email: null, phone: '+919876543210',
   birthday_month: null, birthday_day: null, birth_year: null, last_contacted_at: null, checkin_interval_days: 30,
   interests: [], notes: '', ...over,
 });
@@ -110,7 +110,7 @@ describe('localStore gift planner', () => {
     return { birthday_month: m, birthday_day: d };
   };
   const giftFor = (contact_id: string, over: Partial<GiftInput> = {}): GiftInput => ({
-    contact_id, name: '  Glaze   sampler ', description: '', estimated_price: 45, status: 'idea', notes: ' ', occasion_date: null, ...over,
+    contact_id, name: '  Glaze   sampler ', description: '', estimated_price: 45, status: 'idea', notes: ' ', occasion_date: null, priority_rating: 4, ...over,
   });
 
   it('trims text and keeps purchase/given dates in step with the status', async () => {

@@ -33,7 +33,7 @@ function newStore(client = newClient()): DataStore {
 
 const today = new Date().toISOString().slice(0, 10);
 const contact = (over: Partial<ContactInput> = {}): ContactInput => ({
-  full_name: 'Test Person', relationship_type: 'friend', closeness_level: 3, email: null, phone: null,
+  full_name: 'Test Person', relationship_type: 'friend', closeness_level: 3, email: null, phone: '+919876543210',
   birthday_month: null, birthday_day: null, birth_year: null, last_contacted_at: null, checkin_interval_days: 30,
   interests: ['Testing'], notes: '', ...over,
 });
@@ -135,8 +135,16 @@ describe.skipIf(!url)('supabaseStore (integration)', () => {
 
   it('gifts round-trip with numeric prices', async () => {
     const c = await alice.createContact(a.user_id, contact({ full_name: 'Gifted Grace' }));
-    const g = await alice.createGift(a.user_id, { contact_id: c.id, name: 'Book', description: '', estimated_price: 24.5, status: 'idea', notes: '', occasion_date: null });
+    const g = await alice.createGift(a.user_id, { contact_id: c.id, name: 'Book', description: '', estimated_price: 24.5, status: 'idea', notes: '', occasion_date: null, priority_rating: 2 });
     expect(g.estimated_price).toBe(24.5);
+    expect(g.priority_rating).toBe(2);
+    const rerated = await alice.updateGift(a.user_id, g.id, { priority_rating: 5 });
+    expect(rerated.priority_rating).toBe(5);
+    expect((await alice.listGifts(a.user_id)).find((x) => x.id === g.id)?.priority_rating).toBe(5);
+    await expect(alice.updateGift(a.user_id, g.id, { priority_rating: null })).rejects.toThrow('Choose a star rating.');
+    await expect(alice.updateGift(a.user_id, g.id, { priority_rating: 6 as never })).rejects.toThrow('Choose between 1 and 5 stars.');
+    await expect(alice.createGift(a.user_id, { contact_id: c.id, name: 'Unrated', description: '', estimated_price: null, status: 'idea', notes: '', occasion_date: null, priority_rating: null }))
+      .rejects.toThrow('Choose a star rating.');
     const moved = await alice.updateGift(a.user_id, g.id, { status: 'purchased' });
     expect(moved.status).toBe('purchased');
   });
@@ -165,18 +173,19 @@ describe.skipIf(!url)('supabaseStore (integration)', () => {
   it('people directory: create, read, update and delete with every field', async () => {
     const full = contact({
       full_name: '  Maya   Lin ', relationship_type: 'close_friend', closeness_level: 5, email: ' Maya@Example.com ',
-      phone: '+1 (555) 010-2030', birthday_month: 2, birthday_day: 29, birth_year: null, last_contacted_at: addDays(today, -3),
+      phone: '+1 (201) 555-0123', birthday_month: 2, birthday_day: 29, birth_year: null, last_contacted_at: addDays(today, -3),
       checkin_interval_days: 14, interests: ['Pottery', 'pottery', ' Jazz '], notes: 'Prefers tea',
     });
     const created = await alice.createContact(a.user_id, full);
     expect(created).toMatchObject({
-      full_name: 'Maya Lin', email: 'maya@example.com', birthday_month: 2, birthday_day: 29, birth_year: null,
+      full_name: 'Maya Lin', email: 'maya@example.com', phone: '+12015550123', birthday_month: 2, birthday_day: 29, birth_year: null,
       interests: ['Pottery', 'Jazz'], checkin_interval_days: 14, closeness_level: 5, relationship_type: 'close_friend',
     });
     expect((await alice.listContacts(a.user_id)).some((c) => c.id === created.id)).toBe(true);
 
-    const edited = await alice.updateContact(a.user_id, created.id, { phone: null, birth_year: 1992, notes: 'Prefers green tea' });
-    expect(edited).toMatchObject({ phone: null, birth_year: 1992, notes: 'Prefers green tea', full_name: 'Maya Lin' });
+    await expect(alice.updateContact(a.user_id, created.id, { phone: null })).rejects.toThrow('Add a phone number.');
+    const edited = await alice.updateContact(a.user_id, created.id, { phone: '+44 20 7946 0958', birth_year: 1992, notes: 'Prefers green tea' });
+    expect(edited).toMatchObject({ phone: '+442079460958', birth_year: 1992, notes: 'Prefers green tea', full_name: 'Maya Lin' });
     expect(edited.updated_at >= created.updated_at).toBe(true);
 
     await alice.deleteContact(a.user_id, created.id);
@@ -185,7 +194,8 @@ describe.skipIf(!url)('supabaseStore (integration)', () => {
   });
 
   it('people directory: database constraints come back as readable messages', async () => {
-    await expect(alice.createContact(a.user_id, contact({ phone: 'call me' }))).rejects.toThrow('Phone numbers can use digits');
+    await expect(alice.createContact(a.user_id, contact({ phone: 'call me' }))).rejects.toThrow('Enter a valid phone number');
+    await expect(alice.createContact(a.user_id, contact({ phone: null }))).rejects.toThrow('Add a phone number.');
     await expect(alice.createContact(a.user_id, contact({ birthday_month: 4, birthday_day: 31 }))).rejects.toThrow('That birthday date does not exist.');
     await expect(alice.createContact(a.user_id, contact({ checkin_interval_days: 0 }))).rejects.toThrow('between 1 and 730');
   });
@@ -310,7 +320,7 @@ describe.skipIf(!url)('supabaseStore (integration)', () => {
       return { birthday_month: month, birthday_day: day };
     };
     const gift = (contact_id: string, over: Partial<GiftInput> = {}): GiftInput => ({
-      contact_id, name: 'Gift', description: '', estimated_price: null, status: 'idea', notes: '', occasion_date: null, ...over,
+      contact_id, name: 'Gift', description: '', estimated_price: null, status: 'idea', notes: '', occasion_date: null, priority_rating: 3, ...over,
     });
 
     beforeAll(async () => {
@@ -416,7 +426,7 @@ describe.skipIf(!url)('supabaseStore (integration)', () => {
 
     it('the database creates exactly what the app\'s reminder engine predicts (types, text, keys)', async () => {
       const gift = (contact_id: string, name: string, status: GiftInput['status']): GiftInput =>
-        ({ contact_id, name, description: '', estimated_price: null, status, notes: '', occasion_date: null });
+        ({ contact_id, name, description: '', estimated_price: null, status, notes: '', occasion_date: null, priority_rating: 3 });
       await dana.createContact(ds.user_id, contact({ full_name: 'Overdue Oli', last_contacted_at: addDays(local, -35) }));
       await dana.createContact(ds.user_id, contact({ full_name: 'Yesterday Yan', last_contacted_at: addDays(local, -31) }));
       await dana.createContact(ds.user_id, contact({ full_name: 'Never Ned' }));

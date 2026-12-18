@@ -150,9 +150,9 @@ drop table public.zz_security_probe;
 insert into auth.users (id, email, raw_user_meta_data) values
   ('51111111-1111-1111-1111-111111111111', 'sec-alice@example.com', '{"display_name":"Alice"}'),
   ('52222222-2222-2222-2222-222222222222', 'sec-bob@example.com',   '{"display_name":"Bob"}');
-insert into public.contacts (id, user_id, full_name) values
-  ('5aaaaaaa-0000-0000-0000-000000000001', '51111111-1111-1111-1111-111111111111', 'Alice''s friend'),
-  ('5bbbbbbb-0000-0000-0000-000000000001', '52222222-2222-2222-2222-222222222222', 'Bob''s friend');
+insert into public.contacts (id, user_id, full_name, phone) values
+  ('5aaaaaaa-0000-0000-0000-000000000001', '51111111-1111-1111-1111-111111111111', 'Alice''s friend', '+919876543210'),
+  ('5bbbbbbb-0000-0000-0000-000000000001', '52222222-2222-2222-2222-222222222222', 'Bob''s friend', '+919876543210');
 insert into public.notifications (user_id, contact_id, type, title, due_on, dedupe_key)
 values ('51111111-1111-1111-1111-111111111111', '5aaaaaaa-0000-0000-0000-000000000001', 'checkin_overdue',
         'Reach out', current_date, 'sec:1');
@@ -162,7 +162,7 @@ select set_config('request.jwt.claims', '{"sub":"51111111-1111-1111-1111-1111111
 
 select throws_ok($$truncate public.contacts$$, '42501', null, 'Alice cannot TRUNCATE contacts (would wipe every user)');
 select throws_ok(
-  $$insert into public.contacts (user_id, full_name) values ('52222222-2222-2222-2222-222222222222', 'Planted')$$,
+  $$insert into public.contacts (user_id, full_name, phone) values ('52222222-2222-2222-2222-222222222222', 'Planted', '+919876543210')$$,
   '42501', null, 'Alice cannot create a contact in Bob''s account');
 select throws_ok(
   $$update public.contacts set user_id = '52222222-2222-2222-2222-222222222222' where id = '5aaaaaaa-0000-0000-0000-000000000001'$$,
@@ -171,10 +171,10 @@ select throws_ok(
   $$insert into public.interactions (contact_id, type, occurred_on) values ('5bbbbbbb-0000-0000-0000-000000000001', 'call', current_date)$$,
   '23503', null, 'Alice cannot log an interaction against Bob''s contact');
 select throws_ok(
-  $$insert into public.gift_ideas (contact_id, name) values ('5bbbbbbb-0000-0000-0000-000000000001', 'Snooping gift')$$,
+  $$insert into public.gift_ideas (contact_id, name, priority_rating) values ('5bbbbbbb-0000-0000-0000-000000000001', 'Snooping gift', 3)$$,
   '23503', null, 'Alice cannot attach a gift to Bob''s contact');
 select throws_ok(
-  $$insert into public.contacts (full_name, created_at) values ('Backdated', now() - interval '5 years')$$,
+  $$insert into public.contacts (full_name, created_at, phone) values ('Backdated', now() - interval '5 years', '+919876543210')$$,
   '42501', null, 'Alice cannot back-date created_at');
 select throws_ok(
   $$update public.notifications set title = 'Phish: click here' where dedupe_key = 'sec:1'$$,

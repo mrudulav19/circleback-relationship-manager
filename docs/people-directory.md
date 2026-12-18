@@ -67,3 +67,11 @@ npx supabase start           # needs Docker Desktop
 npm run db:test              # pgTAP: rls.test.sql + contacts.test.sql
 $env:SUPABASE_TEST_URL="http://127.0.0.1:54321"; $env:SUPABASE_TEST_KEY="<publishable key from supabase start>"; npm run test:integration
 ```
+
+## Phone numbers and calling
+
+- **Required.** A new contact cannot be saved without a phone number, and editing a contact applies the same check. The form has a country calling code picker (default: the region of the browser language) next to the number; a number typed with `+` or `00` wins over the picker and moves it.
+- **Validated per country** with libphonenumber (`src/utils/phone.ts`, full metadata), and **stored in E.164** (`+919876543210`). The database accepts only E.164 (`contacts_phone_rules` trigger).
+- **Older contacts** saved before numbers were required keep working (interactions, edits of other fields) until their number is changed. Their profile shows "Add their phone number", or asks to update an old-format number.
+- **Profile → Call card:** the number, the country and its calling code, a **Call** link (`<a href="tel:+…">`, built only from a strict E.164 value) and **Copy number** (Clipboard API with a fallback; shows "Number copied"). Phones open the dialler with the number filled in; nothing dials automatically. Desktops open a calling app if one is configured, otherwise Copy number covers it. After pressing Call, "Log this call" opens the interaction form.
+- Phone numbers are private to their owner through the existing Row Level Security on `contacts`.

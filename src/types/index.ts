@@ -12,6 +12,10 @@ export type InteractionType = (typeof INTERACTION_TYPES)[number];
 export const GIFT_STATUSES = ['idea', 'planned', 'purchased', 'given'] as const;
 export type GiftStatus = (typeof GIFT_STATUSES)[number];
 
+/** Gift priority: 1 = last choice … 5 = top choice. Chosen by the user. */
+export const GIFT_RATINGS = [1, 2, 3, 4, 5] as const;
+export type GiftRating = (typeof GIFT_RATINGS)[number];
+
 export const NOTIFICATION_TYPES = ['checkin_overdue', 'upcoming_birthday', 'gift_preparation', 'birthday_today'] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -88,6 +92,11 @@ export interface GiftIdea {
   notes: string;
   /** The birthday or other occasion the gift is for (optional). */
   occasion_date: ISODate | null;
+  /**
+   * Star rating chosen by the user (1–5). Required for new gifts; null only for gifts saved
+   * before ratings existed, until they are rated.
+   */
+  priority_rating: GiftRating | null;
   /** Set when the gift is purchased (defaults to the owner's today). Null for ideas and plans. */
   purchased_on: ISODate | null;
   /** Set when the gift is given (defaults to the owner's today). Null until then. */
@@ -100,7 +109,7 @@ export interface GiftIdea {
 /** purchased_on / given_on may be left out: the data store fills them from the status. */
 export type GiftInput = Pick<
   GiftIdea,
-  'contact_id' | 'name' | 'description' | 'estimated_price' | 'status' | 'notes' | 'occasion_date'
+  'contact_id' | 'name' | 'description' | 'estimated_price' | 'status' | 'notes' | 'occasion_date' | 'priority_rating'
 > &
   Partial<Pick<GiftIdea, 'purchased_on' | 'given_on'>>;
 

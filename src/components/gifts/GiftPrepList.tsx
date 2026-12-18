@@ -18,7 +18,12 @@ export function giftPrepSummary(prep: GiftPrep): string {
     const bought = prep.ready.filter((g) => g.status === 'purchased');
     return bought.length ? `Ready to give: ${nameList(bought)}` : `Given: ${nameList(prep.ready)}`;
   }
-  if (prep.state === 'ideas') return `Not bought yet: ${nameList(prep.ideas)}`;
+  if (prep.state === 'ideas') {
+    // Ideas come highest rated first; call out a five-star idea as the top pick.
+    const top = prep.ideas[0];
+    if (top?.priority_rating === 5) return `Top pick: ${top.name} (5★)${prep.ideas.length > 1 ? ` · ${countLabel(prep.ideas.length - 1, 'more idea')}` : ''}`;
+    return `Not bought yet: ${nameList(prep.ideas)}`;
+  }
   return 'No idea saved yet – a card or a call counts too';
 }
 

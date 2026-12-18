@@ -36,6 +36,8 @@ const CONSTRAINT_MESSAGES: Record<string, string> = {
   contacts_email_length: 'That email address is too long.',
   contacts_phone_check: 'Phone numbers are limited to 40 characters.',
   contacts_phone_format: 'Phone numbers can use digits, spaces and + ( ) - . / only.',
+  contacts_phone_required: 'Add a phone number.',
+  contacts_phone_e164: 'Enter a valid phone number with its country code, like +91 98765 43210.',
   contacts_birthday_pair: 'Choose both a birthday month and day.',
   contacts_birthday_valid: 'That birthday date does not exist.',
   contacts_birth_year_check: 'Birth year must be between 1900 and this year.',
@@ -55,6 +57,8 @@ const CONSTRAINT_MESSAGES: Record<string, string> = {
   gift_ideas_dates_range: 'Gift dates must be in 1900 or later.',
   gift_ideas_dates_not_future: 'Purchase and gift dates cannot be in the future.',
   gift_ideas_status_dates: 'A gift cannot be given before it was bought.',
+  gift_ideas_priority_rating_range: 'Choose between 1 and 5 stars.',
+  gift_ideas_priority_rating_required: 'Choose a star rating.',
   reminder_preferences_checkin_defaults_valid: 'Check-in intervals must be whole numbers from 1 to 730 days.',
   reminder_preferences_birthday_schedules_valid:
     'Birthday reminders: 0 to 60 days before, one per day, up to 6 per relationship type. The on-the-day reminder is "Birthday today".',
@@ -94,7 +98,11 @@ function must<T>(res: { data: T | null; error: PostgrestError | null }, what: st
 }
 
 const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
-const asGift = (row: GiftIdea): GiftIdea => ({ ...row, estimated_price: num(row.estimated_price) });
+const asGift = (row: GiftIdea): GiftIdea => ({
+  ...row,
+  estimated_price: num(row.estimated_price),
+  priority_rating: (num(row.priority_rating) as GiftIdea['priority_rating']) ?? null,
+});
 
 const EVENT_MAP: Partial<Record<AuthChangeEvent, AuthEvent>> = {
   INITIAL_SESSION: 'SIGNED_IN',

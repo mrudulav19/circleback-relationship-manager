@@ -3,13 +3,13 @@ import type { Contact, ContactInput } from '@/types';
 import { getCheckInInfo } from './checkins';
 import {
   activeFilterCount, EMPTY_FILTERS, filterContacts, filtersFromParams, findPossibleDuplicates, interestCounts,
-  matchesQuery, normalizeContactInput, normalizeContactPatch, normalizeInterests, validateContact, type ContactFilters,
+  matchesQuery, normalizeContactInput, normalizeContactPatch, normalizeInterests, PHONE_ERRORS, validateContact, type ContactFilters,
 } from './contacts';
 
 const TODAY = '2026-03-10';
 
 const input = (over: Partial<ContactInput> = {}): ContactInput => ({
-  full_name: 'Ava Thompson', relationship_type: 'friend', closeness_level: 3, email: null, phone: null,
+  full_name: 'Ava Thompson', relationship_type: 'friend', closeness_level: 3, email: null, phone: '+919876543210',
   birthday_month: null, birthday_day: null, birth_year: null, last_contacted_at: null, checkin_interval_days: 30,
   interests: [], notes: '', ...over,
 });
@@ -35,9 +35,28 @@ describe('validateContact', () => {
   it('checks email and phone formats', () => {
     expect(validateContact(input({ email: 'not-an-email' }), TODAY).email).toBeTruthy();
     expect(validateContact(input({ email: 'ava@example.com' }), TODAY).email).toBeUndefined();
-    expect(validateContact(input({ phone: '+1 (555) 123-4567' }), TODAY).phone).toBeUndefined();
-    expect(validateContact(input({ phone: 'call me' }), TODAY).phone).toBeTruthy();
-    expect(validateContact(input({ phone: '12' }), TODAY).phone).toBeTruthy();
+    expect(validateContact(input({ phone: '+12015550123' }), TODAY).phone).toBeUndefined();
+    expect(validateContact(input({ phone: 'call me' }), TODAY).phone).toBe(PHONE_ERRORS.invalid);
+    expect(validateContact(input({ phone: '12' }), TODAY).phone).toBe(PHONE_ERRORS.invalid);
+  });
+
+  it('requires a phone number in E.164 (scenario: a contact cannot be saved without one)', () => {
+    expect(validateContact(input({ phone: null }), TODAY).phone).toBe(PHONE_ERRORS.required);
+    expect(validateContact(input({ phone: '   ' }), TODAY).phone).toBe(PHONE_ERRORS.required);
+    // Formatted numbers are converted by normalizeContactInput before validation.
+    expect(validateContact(normalizeContactInput(input({ phone: '+1 (201) 555-0123' })), TODAY)).toEqual({});
+    expect(validateContact(normalizeContactInput(input({ phone: '+91 98765 43210' })), TODAY)).toEqual({});
+    // A national number without its country code is not enough on its own.
+    expect(validateContact(normalizeContactInput(input({ phone: '98765 43210' })), TODAY).phone).toBe(PHONE_ERRORS.invalid);
+    // Right length, impossible number (no US area code starts with 0).
+    expect(validateContact(input({ phone: '+10015550123' }), TODAY).phone).toBe(PHONE_ERRORS.invalid);
+  });
+
+  it('leaves a number saved before phone numbers were required alone until it is changed', () => {
+    expect(validateContact(input({ phone: null }), TODAY, { phone: null })).toEqual({});
+    expect(validateContact(input({ phone: '+1 555 0100' }), TODAY, { phone: '+1 555 0100' })).toEqual({});
+    expect(validateContact(input({ phone: null }), TODAY, { phone: '+12015550123' }).phone).toBe(PHONE_ERRORS.required);
+    expect(validateContact(input({ phone: '+1 555 0101' }), TODAY, { phone: '+1 555 0100' }).phone).toBe(PHONE_ERRORS.invalid);
   });
 
   it('needs both birthday parts and a real date', () => {
@@ -78,6 +97,9 @@ describe('normalisation', () => {
     expect(out.full_name).toBe('Ava Thompson');
     expect(out.email).toBe('ava@example.com');
     expect(out.phone).toBeNull();
+    expect(normalizeContactInput(input({ phone: ' +44 (20) 7946-0958 ' })).phone).toBe('+442079460958');
+    expect(normalizeContactInput(input({ phone: '0091 98765 43210' })).phone).toBe('+919876543210');
+    expect(normalizeContactInput(input({ phone: 'call  me' })).phone).toBe('call me');
     expect(out.notes).toBe('hi');
   });
 

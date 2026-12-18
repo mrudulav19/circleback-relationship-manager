@@ -65,15 +65,15 @@ select ok(public.valid_birthday_schedules(birthday_schedules), 'new users get va
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"66666666-6666-6666-6666-666666666666","role":"authenticated"}', true);
 
-insert into public.contacts (id, full_name, relationship_type, birthday_month, birthday_day, birth_year) values
-  ('bbbbbbbb-0000-0000-0000-000000000001', 'Best In Seven', 'close_friend', 3, 10, 1990),
-  ('bbbbbbbb-0000-0000-0000-000000000002', 'Best Tomorrow', 'close_friend', 3, 4, null),
-  ('bbbbbbbb-0000-0000-0000-000000000003', 'Acq Today', 'acquaintance', 3, 3, null),
-  ('bbbbbbbb-0000-0000-0000-000000000004', 'Acq In Seven', 'acquaintance', 3, 10, null),
-  ('bbbbbbbb-0000-0000-0000-000000000005', 'Best In Five', 'close_friend', 3, 8, null),
-  ('bbbbbbbb-0000-0000-0000-000000000006', 'Leap Family', 'family', 2, 29, 1996),
-  ('bbbbbbbb-0000-0000-0000-000000000007', 'New Year Friend', 'friend', 1, 2, null),
-  ('bbbbbbbb-0000-0000-0000-000000000008', 'No Birthday', 'friend', null, null, null);
+insert into public.contacts (id, full_name, relationship_type, birthday_month, birthday_day, birth_year, phone) values
+  ('bbbbbbbb-0000-0000-0000-000000000001', 'Best In Seven', 'close_friend', 3, 10, 1990, '+919876543210'),
+  ('bbbbbbbb-0000-0000-0000-000000000002', 'Best Tomorrow', 'close_friend', 3, 4, null, '+919876543210'),
+  ('bbbbbbbb-0000-0000-0000-000000000003', 'Acq Today', 'acquaintance', 3, 3, null, '+919876543210'),
+  ('bbbbbbbb-0000-0000-0000-000000000004', 'Acq In Seven', 'acquaintance', 3, 10, null, '+919876543210'),
+  ('bbbbbbbb-0000-0000-0000-000000000005', 'Best In Five', 'close_friend', 3, 8, null, '+919876543210'),
+  ('bbbbbbbb-0000-0000-0000-000000000006', 'Leap Family', 'family', 2, 29, 1996, '+919876543210'),
+  ('bbbbbbbb-0000-0000-0000-000000000007', 'New Year Friend', 'friend', 1, 2, null, '+919876543210'),
+  ('bbbbbbbb-0000-0000-0000-000000000008', 'No Birthday', 'friend', null, null, null, '+919876543210');
 
 -- ── Scenarios, on a fixed date (3 March 2026)
 select results_eq(
@@ -139,9 +139,9 @@ select is((select kind::text || '/' || days_before from public.birthday_reminder
 
 -- ── Calendar list (live: uses Fay's local date in Asia/Kolkata)
 update public.reminder_preferences set birthday_schedules = default;
-insert into public.contacts (id, full_name, relationship_type, birthday_month, birthday_day) values
+insert into public.contacts (id, full_name, relationship_type, birthday_month, birthday_day, phone) values
   ('bbbbbbbb-0000-0000-0000-000000000009', 'Soon Friend', 'close_friend',
-   extract(month from public.local_date('Asia/Kolkata') + 3)::int, extract(day from public.local_date('Asia/Kolkata') + 3)::int);
+   extract(month from public.local_date('Asia/Kolkata') + 3)::int, extract(day from public.local_date('Asia/Kolkata') + 3)::int, '+919876543210');
 select results_eq(
   $$select days_until, reminder_kind::text, reminder_days_before, next_reminder_kind::text, next_reminder_on - next_birthday
       from public.upcoming_birthdays() where contact_id = 'bbbbbbbb-0000-0000-0000-000000000009'$$,

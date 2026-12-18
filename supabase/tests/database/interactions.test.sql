@@ -16,8 +16,8 @@ set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-4444-444444444444","role":"authenticated"}', true);
 
 -- ── Scenario 1: last contacted 35 days ago, 30-day interval
-insert into public.contacts (id, full_name, relationship_type, last_contacted_at, checkin_interval_days)
-values ('dddddddd-0000-0000-0000-000000000001', 'Noor Example', 'friend', current_date - 35, 30);
+insert into public.contacts (id, full_name, relationship_type, last_contacted_at, checkin_interval_days, phone)
+values ('dddddddd-0000-0000-0000-000000000001', 'Noor Example', 'friend', current_date - 35, 30, '+919876543210');
 
 select is((select next_checkin_on from public.contacts where id = 'dddddddd-0000-0000-0000-000000000001'),
           current_date - 5, 'next check-in = last contact + interval');
@@ -63,8 +63,8 @@ select ok((select updated_at >= created_at from public.interactions where id = '
           'updated_at is maintained');
 
 -- Moving an interaction to another person recomputes both people.
-insert into public.contacts (id, full_name, relationship_type, checkin_interval_days)
-values ('dddddddd-0000-0000-0000-000000000002', 'Omar Example', 'colleague', 60);
+insert into public.contacts (id, full_name, relationship_type, checkin_interval_days, phone)
+values ('dddddddd-0000-0000-0000-000000000002', 'Omar Example', 'colleague', 60, '+919876543210');
 select is((select next_checkin_on from public.contacts where id = 'dddddddd-0000-0000-0000-000000000002'),
           null, 'never contacted: no next check-in date (due now)');
 
@@ -122,7 +122,7 @@ select lives_ok(
 
 -- ── Another user
 select set_config('request.jwt.claims', '{"sub":"55555555-5555-5555-5555-555555555555","role":"authenticated"}', true);
-insert into public.contacts (id, full_name) values ('dddddddd-0000-0000-0000-000000000009', 'Eli friend');
+insert into public.contacts (id, full_name, phone) values ('dddddddd-0000-0000-0000-000000000009', 'Eli friend', '+919876543210');
 update public.interactions set contact_id = 'dddddddd-0000-0000-0000-000000000009';
 select is((select count(*)::int from public.interactions), 0, 'Eli sees none of Dana''s interactions');
 select throws_ok(

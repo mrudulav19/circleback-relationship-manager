@@ -82,3 +82,24 @@ with the date given. Gifts move back out of history if their status is changed.
 
 Clients may insert `user_id, contact_id, name, description, estimated_price, status, notes, occasion_date, purchased_on, given_on`
 and update the same columns except `user_id`. `id`, `created_at` and `updated_at` are server-only. RLS limits every row to its owner.
+
+## Star ratings
+
+Every gift idea has a **priority rating** of 1 to 5 stars, picked by the user when adding or editing it (there is no default):
+
+| Stars | Meaning |
+| --- | --- |
+| 1 | Last choice. Not particularly suitable. |
+| 2 | Low priority. There are better options. |
+| 3 | Decent option. A reasonable gift. |
+| 4 | Great option. Likely to be appreciated. |
+| 5 | Top choice. You know they don't own it and believe they'd genuinely love it. |
+
+- Stars on every gift card are clickable to change the rating later (keyboard: arrow keys).
+- The Gift Planner sorts by **highest rated** by default (also newest first, or price), and filters by **star rating**, **purchase status**, person and search text. Filters live in the URL (`?rating=5&status=idea&sort=rating&person=…`).
+- **Approaching birthday** (within 30 days): the contact profile groups the ideas for that birthday as Top recommendations (5★), Strong alternatives (4★), Other options (3★) and, further down, 1–2★ and unrated ideas. Gift preparation lists, reminders and emails name the highest-rated ideas first. Nothing is ever marked purchased automatically.
+- Gifts saved before ratings existed show "Not rated yet" until rated.
+
+## Shopping links
+
+Each gift card has **Search on Amazon** (`https://www.amazon.in/s?k=…`) and **Search on Flipkart** (`https://www.flipkart.com/search?q=…`), built from the saved gift name with `encodeURIComponent` (`src/utils/shopping.ts`). They open in a new tab with `rel="noopener noreferrer"`. They are plain search links: no affiliate tags, no scraping, no prices or availability shown, and no URLs stored in the database.

@@ -18,7 +18,9 @@ for the right moment, and keeps a gentle timeline of your conversations.
 
 ---
 
-## Status
+## Build phases
+
+Built in ten phases, each a reviewed pull request; see the [changelog](CHANGELOG.md).
 
 | Phase | Scope | Status |
 |---|---|---|
@@ -31,7 +33,7 @@ for the right moment, and keeps a gentle timeline of your conversations.
 | 7 | In-app notifications from the database | ✅ Done |
 | 8 | Scheduled reminders (pg_cron + Edge Function) and Resend email | ✅ Done |
 | 9 | Security review and hardening, security and scenario test suites, e2e tests, CI, bug fixes | ✅ Done |
-| 10 | Deployment (Vercel) and final docs | ⏳ |
+| 10 | Deployment (Vercel + hosted Supabase), deployment check, final docs and screenshots | ✅ Done |
 
 > **Two data modes, one UI.** Every read and write goes through a `DataStore` interface.
 > `VITE_DATA_MODE=local` runs a browser-only demo with fictional people (no backend needed).
@@ -132,6 +134,8 @@ People sign in with their Google account only; there are no passwords.
 | `npm run test:e2e` | Playwright tests of the production build, desktop and phone |
 | `npm run build` | Type-check and build to `dist/` |
 | `npm run preview` | Serve the production build with the production security headers |
+| `npm run check:deploy -- <url>` | Check a deployed copy: headers, deep links, no leaked keys, Supabase schema, Google sign-in, reminder function |
+| `npm run screenshots` | Regenerate the screenshots in `screenshots/` from the demo |
 
 ## Project structure
 
@@ -153,6 +157,7 @@ circleback-relationship-manager/
 │   ├── utils/               dates, check-ins, interactions, contacts, birthdays, gifts, reminder engine (+ tests)
 │   └── scenarios.test.ts    the spec's 7 test scenarios, end to end through the data layer
 ├── e2e/                     Playwright end-to-end tests (desktop + phone)
+├── scripts/                 deployment check, screenshot generator
 ├── .github/workflows/       CI: lint, types, unit, pgTAP, integration and e2e tests
 ├── supabase/
 │   ├── config.jsonc         local stack + auth settings
@@ -172,6 +177,7 @@ circleback-relationship-manager/
 
 - [Architecture](docs/architecture.md)
 - [Reminder logic](docs/reminder-logic.md)
+- [Deployment (Vercel + Supabase)](docs/deployment.md)
 - [Supabase setup](docs/supabase-setup.md)
 - [Database schema and RLS](docs/database-schema.md)
 - [People directory](docs/people-directory.md)
@@ -186,7 +192,7 @@ circleback-relationship-manager/
 
 ## Test scenarios
 
-CI runs lint, type checks, 162 unit tests, 307 pgTAP database checks, 33 integration tests against a real local Supabase stack and 12 Playwright end-to-end tests on every pull request. [Testing](docs/testing.md) explains each layer and how to run it.
+CI runs lint, type checks, 205 unit tests, 332 pgTAP database checks, 33 integration tests against a real local Supabase stack and 20 Playwright end-to-end tests (10 tests on desktop and phone) on every pull request. [Testing](docs/testing.md) explains each layer and how to run it.
 
 `src/scenarios.test.ts` runs the spec's seven scenarios end to end through the app's data layer; `supabase/tests/database/security.test.sql` checks security rules across every table, policy and function and tries the attacks; `e2e/app.spec.ts` drives the real UI:
 
@@ -223,10 +229,20 @@ Also tested: leap-day birthdays, year rollover, timezone-aware "today", dedupe k
 
 ## Deployment
 
-The app is a static Vite build. On Vercel: import the repository, framework preset **Vite**,
-build command `npm run build`, output `dist`. `vercel.json` rewrites all routes to `index.html` and adds the security headers (Content-Security-Policy and others, see [Security](docs/security.md)).
-Add `VITE_DATA_MODE`, `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in Vercel → Project → Settings → Environment Variables,
-and add the Vercel URL to Supabase's Site URL and Redirect URLs.
+CircleBack deploys on free plans: the static build on **Vercel**, everything else on **Supabase**
+(Postgres, Auth, Realtime, the hourly Edge Function) and optional email through **Resend**.
+[docs/deployment.md](docs/deployment.md) walks through it step by step (Windows PowerShell commands); in short:
+
+1. Create a Supabase project and push the schema: `npx supabase link --project-ref <ref>` then `npx supabase db push --remote`.
+2. Turn on Google sign-in (Google OAuth client + Supabase provider).
+3. Import the repository on [vercel.com/new](https://vercel.com/new); `vercel.json` already sets Vite, the build,
+   SPA rewrites and security headers. Add `VITE_DATA_MODE=supabase`, `VITE_SUPABASE_URL` and
+   `VITE_SUPABASE_PUBLISHABLE_KEY` for Production, and deploy.
+4. Add the Vercel URL to Supabase (Site URL, Redirect URLs) and to the Google client's JavaScript origins.
+5. Optional: deploy the `send-reminders` function and the hourly job for email ([guide](docs/email-reminders.md)).
+6. Verify: `npm run check:deploy -- https://<your-app>.vercel.app`.
+
+Pushes to `main` redeploy automatically. Pull requests get preview URLs that run in demo mode, so they never touch real data.
 
 ## Security and privacy
 

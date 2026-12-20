@@ -5,12 +5,12 @@ CircleBack is tested at five layers. All of them run in CI on every pull request
 
 | Layer | Command | What it covers | Count |
 |---|---|---|---|
-| Lint | `npm run lint` | [oxlint](https://oxc.rs): correctness, React hooks rules, accessibility, no `eval`/`innerHTML`/`javascript:` URLs | all of `src`, `supabase/functions`, `e2e` |
-| Unit | `npm test` | Pure logic (reminder engine, birthdays, gifts, contacts, interactions, notifications), the demo store, the Edge Function's handler, email rendering and Resend client, and the **spec scenario suite** (`src/scenarios.test.ts`) | 162 tests |
-| Database | `npm run db:test` | pgTAP against a real Postgres: schema, constraints, triggers, RLS, reminder functions, scheduler, and the **security invariants suite** (`security.test.sql`) | 307 checks in 8 files |
+| Lint | `npm run lint` | [oxlint](https://oxc.rs): correctness, React hooks rules, accessibility, no `eval`/`innerHTML`/`javascript:` URLs | all of `src`, `supabase/functions`, `e2e`, `scripts` |
+| Unit | `npm test` | Pure logic (reminder engine, birthdays, gifts, contacts, interactions, notifications), the demo store, the Edge Function's handler, email rendering and Resend client, and the **spec scenario suite** (`src/scenarios.test.ts`), and the deployment check (`scripts/check-deployment.test.mjs`) | 205 tests |
+| Database | `npm run db:test` | pgTAP against a real Postgres: schema, constraints, triggers, RLS, reminder functions, scheduler, and the **security invariants suite** (`security.test.sql`) | 332 checks in 8 files |
 | SQL lint | `npm run db:lint` | `plpgsql_check` over every function | all schemas |
 | Integration | `npm run test:integration` | `supabaseStore` through real Supabase Auth, REST and Realtime, and the scheduler against a real database (Resend faked) | 33 tests |
-| End to end | `npm run test:e2e` | Playwright drives the production build in Chromium at desktop and phone sizes, with production security headers | 6 tests × 2 viewports |
+| End to end | `npm run test:e2e` | Playwright drives the production build in Chromium at desktop and phone sizes, with production security headers | 10 tests × 2 viewports |
 
 ## Running everything locally
 

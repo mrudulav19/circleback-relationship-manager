@@ -19,6 +19,7 @@ supabase/.temp/
 
 # Personal data exports
 *.csv
+*-backup.sql
 exports/
 
 # Logs

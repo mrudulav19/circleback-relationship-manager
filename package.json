@@ -4,12 +4,17 @@
   "version": "0.1.0",
   "type": "module",
   "description": "CircleBack – Personal Relationship Manager. Remember people. Celebrate moments. Stay connected.",
+  "engines": {
+    "node": ">=20.19"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
+    "check:deploy": "node scripts/check-deployment.mjs",
+    "screenshots": "node scripts/screenshots.mjs",
     "typecheck": "tsc -b --noEmit",
-    "lint": "oxlint --deny-warnings src supabase/functions e2e",
+    "lint": "oxlint --deny-warnings src supabase/functions e2e scripts",
     "test": "vitest run --exclude \"**/*.integration.test.ts\"",
     "test:watch": "vitest",
     "test:integration": "vitest run src/services/supabaseStore.integration.test.ts supabase/functions/send-reminders/scheduler.integration.test.ts",

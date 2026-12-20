@@ -111,7 +111,9 @@ Never put the **secret** key (`sb_secret_…`) or the legacy `service_role` key 
 npm run dev
 ```
 
-Sign up, confirm the email, sign in. New accounts start empty (no demo people).
+Press **Continue with Google**. New accounts start empty (no demo people).
+
+To put the app online, continue with [Deployment](deployment.md).
 
 ### 6. Scheduled reminders and email (optional)
 
@@ -125,7 +127,7 @@ Needs Docker Desktop (or any Docker engine).
 
 ```bash
 npm run db:start            # npx supabase start; applies migrations, prints URL + keys
-npm run db:test             # pgTAP RLS tests (30 checks)
+npm run db:test             # pgTAP tests (schema, RLS, security, reminders)
 ```
 
 Use the printed `API_URL` and `PUBLISHABLE_KEY` in `.env` with `VITE_DATA_MODE=supabase`.
@@ -156,9 +158,7 @@ Never edit a migration that has already been pushed; add a new one.
 | Symptom | Fix |
 |---|---|
 | Red "Configuration problem" box on the login page | `VITE_DATA_MODE=supabase` but URL/key missing or wrong in `.env`. Restart `npm run dev` after editing `.env`. |
-| "Please confirm your email address first" | Open the link in the confirmation email, or turn off Confirm email while testing. |
-| Reset link opens "Link expired" | Links are single-use and expire after 1 hour; check the Redirect URLs include your app URL. |
 | `permission denied for table …`, or "database schema is missing" | The migration did not run: `npx supabase db push --remote`. |
+| After Google sign-in you land on the wrong site, or Google says `redirect_uri_mismatch` | Check the Redirect URLs (step 3) and the OAuth client's origins and redirect URI (step 3b). |
 | `connect ECONNREFUSED 127.0.0.1:54322` on `db push` | Add `--remote`; without it the CLI targets the local Docker stack. |
 | Signed up before running the migration | The migration backfills existing users, and the app also repairs a missing profile on sign-in. |
-| "Too many attempts" / email rate limit | The built-in sender is limited; wait, or configure custom SMTP. |

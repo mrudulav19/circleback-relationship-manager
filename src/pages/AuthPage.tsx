@@ -1,6 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { CakeSlice, Gift, HeartHandshake, MailCheck } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { Navigate, useNavigate } from 'react-router-dom';
+import { CakeSlice, Gift, HeartHandshake } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { configError, dataStore } from '@/services';
 import { Button } from '@/components/ui/Button';
@@ -41,49 +41,52 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
-  const { session, signIn, signUp } = useAuth();
+/** Google's "G" mark, as Google's sign-in branding guidelines ask for on the button. */
+function GoogleMark() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+      <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+    </svg>
+  );
+}
+
+/** Reads the error Supabase puts in the URL when the Google sign-in was cancelled or failed. */
+function signInErrorFromUrl(): string | null {
+  const params = new URLSearchParams(window.location.hash.slice(1) || window.location.search);
+  const desc = params.get('error_description') ?? params.get('error');
+  return desc ? desc.replace(/\+/g, ' ') : null;
+}
+
+export function AuthPage() {
+  const { session, signInWithGoogle, signInDemo } = useAuth();
   const navigate = useNavigate();
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(signInErrorFromUrl);
   const [busy, setBusy] = useState(false);
-  const [confirmSent, setConfirmSent] = useState(false);
 
   if (session) return <Navigate to="/" replace />;
 
-  if (confirmSent) {
-    return (
-      <AuthShell>
-        <span className="inline-flex rounded-2xl bg-sage-100 p-3 text-sage-700"><MailCheck size={24} /></span>
-        <h2 className="mt-4 text-3xl font-medium">Check your inbox</h2>
-        <p className="mt-3 text-ink-700">
-          We sent a confirmation link to <strong>{email}</strong>. Open it to activate your account, then sign in.
-        </p>
-        <p className="mt-2 text-sm text-ink-500">No email after a few minutes? Check spam, or sign up again to resend.</p>
-        <Link to="/login" className="mt-6 inline-block font-medium text-lavender-600 hover:underline">Back to sign in</Link>
-      </AuthShell>
-    );
-  }
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  async function google() {
     setError(null);
-    if (!/^\S+@\S+\.\S+$/.test(email)) return setError('Enter a valid email address.');
-    if (mode === 'signup' && password.length < 8) return setError('Use at least 8 characters for your password.');
     setBusy(true);
     try {
-      if (mode === 'signup') {
-        const { signedIn } = await signUp(email, password, name.trim());
-        if (!signedIn) {
-          setConfirmSent(true);
-          setBusy(false);
-          return;
-        }
-      } else {
-        await signIn(email, password);
-      }
+      await signInWithGoogle();
+      // The browser is now on its way to Google; keep the button busy until it leaves.
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not reach Google. Please try again.');
+      setBusy(false);
+    }
+  }
+
+  async function demo(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      await signInDemo(name);
       navigate('/', { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong');
@@ -93,145 +96,32 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
 
   return (
     <AuthShell>
-      <h2 className="text-3xl font-medium">{mode === 'login' ? 'Welcome back' : 'Create your circle'}</h2>
-      <p className="mt-2 text-ink-500">
-        {mode === 'login' ? 'Sign in to see who could use a hello today.' : 'Start keeping track of the people you care about.'}
-      </p>
-      <form onSubmit={submit} className="mt-8 space-y-4" noValidate>
-        {mode === 'signup' && <TextInput label="Your name" name="display_name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />}
-        <TextInput label="Email" name="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
-        <TextInput
-          label="Password"
-          name="password"
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-          hint={mode === 'login' ? <Link to="/forgot-password" className="text-lavender-600 hover:underline">Forgot password?</Link> : 'min. 8 characters'}
-        />
-        {error && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
-        <Button type="submit" className="w-full" disabled={busy}>
-          {busy ? 'One moment…' : mode === 'login' ? 'Sign in' : 'Create account'}
-        </Button>
-      </form>
-      <p className="mt-6 text-center text-sm text-ink-500">
-        {mode === 'login' ? (
-          <>New to CircleBack? <Link to="/signup" className="font-medium text-lavender-600 hover:underline">Create an account</Link></>
-        ) : (
-          <>Already have an account? <Link to="/login" className="font-medium text-lavender-600 hover:underline">Sign in</Link></>
-        )}
-      </p>
-      {dataStore.mode === 'local' && (
-        <p className="mt-8 rounded-2xl bg-lavender-50 p-4 text-xs leading-relaxed text-lavender-700">
-          <strong>Demo mode.</strong> Accounts and data live only in this browser and new accounts start with fictional example people.
-          Set <code>VITE_DATA_MODE=supabase</code> to use real accounts.
-        </p>
-      )}
-    </AuthShell>
-  );
-}
-
-export function ForgotPasswordPage() {
-  const { requestPasswordReset } = useAuth();
-  const [email, setEmail] = useState('');
-  const [sent, setSent] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setBusy(true);
-    try {
-      await requestPasswordReset(email);
-      setSent(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not send the reset email');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <AuthShell>
-      <h2 className="text-3xl font-medium">Reset your password</h2>
-      {sent ? (
-        <div className="mt-6 space-y-4">
-          <p className="text-ink-700">If an account exists for <strong>{email}</strong>, a reset link is on its way.</p>
-          {dataStore.mode === 'local' && <p className="text-sm text-ink-500">Demo mode does not send email. Real reset emails need VITE_DATA_MODE=supabase.</p>}
-          <Link to="/login" className="inline-block font-medium text-lavender-600 hover:underline">Back to sign in</Link>
-        </div>
+      <h2 className="text-3xl font-medium">Welcome to CircleBack</h2>
+      <p className="mt-2 text-ink-500">Sign in to see who could use a hello today.</p>
+      {error && <p role="alert" className="mt-6 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
+      {dataStore.mode === 'supabase' ? (
+        <>
+          <Button variant="secondary" className="mt-8 h-12 w-full" icon={<GoogleMark />} onClick={google} disabled={busy}>
+            {busy ? 'Opening Google…' : 'Continue with Google'}
+          </Button>
+          <p className="mt-6 text-center text-xs leading-relaxed text-ink-500">
+            New here? Your account is created the first time you continue with Google.
+            CircleBack only receives your name and email address.
+          </p>
+        </>
       ) : (
-        <form onSubmit={submit} className="mt-8 space-y-4">
-          <p className="text-ink-500">Enter your email and we will send you a link to choose a new password.</p>
-          <TextInput label="Email" name="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-          {error && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
-          <Button type="submit" className="w-full" disabled={busy || !email}>{busy ? 'Sending…' : 'Send reset link'}</Button>
-          <p className="text-center text-sm"><Link to="/login" className="text-lavender-600 hover:underline">Back to sign in</Link></p>
-        </form>
+        <>
+          <form onSubmit={demo} className="mt-8 space-y-4" noValidate>
+            <TextInput label="Your name" name="display_name" value={name} onChange={(e) => setName(e.target.value)}
+              autoComplete="name" placeholder="Demo user" />
+            <Button type="submit" className="w-full" disabled={busy}>{busy ? 'One moment…' : 'Explore the demo'}</Button>
+          </form>
+          <p className="mt-8 rounded-2xl bg-lavender-50 p-4 text-xs leading-relaxed text-lavender-700">
+            <strong>Demo mode.</strong> Data lives only in this browser and a new demo account starts with fictional example people.
+            Set <code>VITE_DATA_MODE=supabase</code> to sign in with Google and keep real data.
+          </p>
+        </>
       )}
-    </AuthShell>
-  );
-}
-
-/** Reads an auth error that Supabase puts in the URL when a link is invalid or expired. */
-function linkErrorFromUrl(): string | null {
-  const params = new URLSearchParams(window.location.hash.slice(1) || window.location.search);
-  const desc = params.get('error_description');
-  return desc ? desc.replace(/\+/g, ' ') : null;
-}
-
-/** Landing page for the password-reset email link (and "change password" when signed in). */
-export function ResetPasswordPage() {
-  const { session, loading, updatePassword } = useAuth();
-  const navigate = useNavigate();
-  const [password, setPassword] = useState('');
-  const [confirm, setConfirm] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [linkError, setLinkError] = useState<string | null>(null);
-
-  useEffect(() => setLinkError(linkErrorFromUrl()), []);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
-    if (password.length < 8) return setError('Use at least 8 characters for your password.');
-    if (password !== confirm) return setError('The two passwords do not match.');
-    setBusy(true);
-    try {
-      await updatePassword(password);
-      navigate('/', { replace: true });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update your password');
-      setBusy(false);
-    }
-  }
-
-  if (loading) return <AuthShell><p className="text-ink-500">One moment…</p></AuthShell>;
-
-  if (!session) {
-    return (
-      <AuthShell>
-        <h2 className="text-3xl font-medium">Link expired</h2>
-        <p className="mt-3 text-ink-700">{linkError ?? 'This password reset link is invalid or has already been used.'}</p>
-        <Link to="/forgot-password" className="mt-6 inline-block font-medium text-lavender-600 hover:underline">Request a new link</Link>
-      </AuthShell>
-    );
-  }
-
-  return (
-    <AuthShell>
-      <h2 className="text-3xl font-medium">Choose a new password</h2>
-      <p className="mt-2 text-ink-500">For {session.email}</p>
-      <form onSubmit={submit} className="mt-8 space-y-4" noValidate>
-        <TextInput label="New password" name="new_password" type="password" autoComplete="new-password" hint="min. 8 characters"
-          value={password} onChange={(e) => setPassword(e.target.value)} />
-        <TextInput label="Repeat new password" name="confirm_password" type="password" autoComplete="new-password"
-          value={confirm} onChange={(e) => setConfirm(e.target.value)} />
-        {error && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
-        <Button type="submit" className="w-full" disabled={busy}>{busy ? 'Saving…' : 'Save new password'}</Button>
-      </form>
     </AuthShell>
   );
 }

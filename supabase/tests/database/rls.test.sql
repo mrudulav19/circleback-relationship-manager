@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(32);
+select plan(35);
 
 -- Two users, created the way Supabase Auth does it (fires handle_new_user).
 insert into auth.users (id, email, raw_user_meta_data) values
@@ -17,6 +17,15 @@ select is((select count(*)::int from public.reminder_preferences), 2, 'signup cr
 select is((select timezone from public.profiles where email = 'alice@example.com'), 'Asia/Kolkata', 'timezone from signup metadata');
 select is((select timezone from public.profiles where email = 'bob@example.com'), 'UTC', 'invalid timezone falls back to UTC');
 select is((select display_name from public.profiles where email = 'bob@example.com'), 'bob', 'display name defaults to email prefix');
+
+-- A Google sign-in sends full_name / name (and no timezone).
+insert into auth.users (id, email, raw_user_meta_data) values
+  ('33333333-3333-3333-3333-333333333333', 'gia@gmail.com', '{"full_name":"Gia Google","name":"Gia G","avatar_url":"https://x"}'),
+  ('44444444-4444-4444-4444-444444444444', 'nia@gmail.com', '{"name":"Nia"}');
+select is((select display_name from public.profiles where email = 'gia@gmail.com'), 'Gia Google', 'Google full_name becomes the display name');
+select is((select display_name from public.profiles where email = 'nia@gmail.com'), 'Nia', 'Google name is used when full_name is missing');
+select is((select timezone from public.profiles where email = 'gia@gmail.com'), 'UTC', 'Google accounts start in UTC until the app sets the browser timezone');
+delete from auth.users where id in ('33333333-3333-3333-3333-333333333333', '44444444-4444-4444-4444-444444444444');
 
 -- ── Act as Alice
 set local role authenticated;

@@ -12,12 +12,11 @@ function watchForProblems(page: Page): string[] {
   return problems;
 }
 
+/** Demo mode stands in for Google sign-in (Google's pages cannot be automated). */
 async function signUp(page: Page, name = 'Robin Tester') {
-  await page.goto('/signup');
+  await page.goto('/login');
   await page.getByLabel('Your name').fill(name);
-  await page.getByLabel('Email').fill(`e2e-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`);
-  await page.getByLabel('Password').fill('password-123');
-  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.getByRole('button', { name: 'Explore the demo' }).click();
   await expect(page).toHaveURL('/');
 }
 
@@ -42,7 +41,43 @@ test('serves the security headers Vercel adds', async ({ request }) => {
 test('signed-out visitors are sent to the login page', async ({ page }) => {
   await page.goto('/people');
   await expect(page).toHaveURL(/\/login$/);
-  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome to CircleBack' })).toBeVisible();
+  // No email and password form any more.
+  await expect(page.getByLabel('Password')).toHaveCount(0);
+  await expect(page.getByLabel('Email')).toHaveCount(0);
+});
+
+test('the side menu stays hidden until the profile is clicked', async ({ page }) => {
+  await signUp(page);
+  const menu = page.getByRole('dialog', { name: 'Menu' });
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Gift planner' })).toHaveCount(0);
+  // No tab bar either, on phones or computers: the profile menu is the only navigation.
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+
+  const profile = page.getByRole('button', { name: 'Open menu' });
+  await expect(profile).toHaveAttribute('aria-expanded', 'false');
+  await profile.click();
+  await expect(menu).toBeVisible();
+  await expect(profile).toHaveAttribute('aria-expanded', 'true');
+  await expect(menu.getByText('Robin Tester')).toBeVisible();
+
+  // Picking a page closes the menu again.
+  await menu.getByRole('link', { name: 'Gift planner' }).click();
+  await expect(page).toHaveURL(/\/gifts$/);
+  await expect(menu).toHaveCount(0);
+
+  // So does the Close button.
+  await profile.click();
+  await menu.getByRole('button', { name: 'Close menu' }).click();
+  await expect(menu).toHaveCount(0);
+});
+
+test('old email and password pages lead to the sign-in page', async ({ page }) => {
+  for (const path of ['/signup', '/forgot-password', '/reset-password']) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/login$/);
+  }
 });
 
 test('every page renders without errors, CSP violations or sideways scrolling', async ({ page }) => {
@@ -122,7 +157,7 @@ test('scenario 7 in the UI: a second account sees none of the first account\'s p
   await expect(alice.getByText('Only Alice Knows')).toHaveCount(0);
 });
 
-test('keyboard: Escape closes dialogs and the mobile menu', async ({ page, isMobile }) => {
+test('keyboard: Escape closes dialogs and the menu', async ({ page }) => {
   await signUp(page);
   await page.goto('/interactions');
   await page.getByRole('button', { name: 'Log interaction' }).click();
@@ -130,12 +165,12 @@ test('keyboard: Escape closes dialogs and the mobile menu', async ({ page, isMob
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  if (isMobile) {
-    await page.getByRole('button', { name: 'Open menu' }).click();
-    await expect(page.getByRole('dialog', { name: 'Menu' })).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog', { name: 'Menu' })).toHaveCount(0);
-  }
+  const profile = page.getByRole('button', { name: 'Open menu' });
+  await profile.click();
+  await expect(page.getByRole('dialog', { name: 'Menu' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Menu' })).toHaveCount(0);
+  await expect(profile).toBeFocused();
 });
 
 test('phone numbers: required, validated, international, then Call and Copy on the profile', async ({ page, context, isMobile }) => {

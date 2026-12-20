@@ -47,6 +47,30 @@ test('signed-out visitors are sent to the login page', async ({ page }) => {
   await expect(page.getByLabel('Email')).toHaveCount(0);
 });
 
+test('the side menu stays hidden until the profile is clicked', async ({ page }) => {
+  await signUp(page);
+  const menu = page.getByRole('dialog', { name: 'Menu' });
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Gift planner' })).toHaveCount(0);
+
+  const profile = page.getByRole('button', { name: 'Open menu' });
+  await expect(profile).toHaveAttribute('aria-expanded', 'false');
+  await profile.click();
+  await expect(menu).toBeVisible();
+  await expect(profile).toHaveAttribute('aria-expanded', 'true');
+  await expect(menu.getByText('Robin Tester')).toBeVisible();
+
+  // Picking a page closes the menu again.
+  await menu.getByRole('link', { name: 'Gift planner' }).click();
+  await expect(page).toHaveURL(/\/gifts$/);
+  await expect(menu).toHaveCount(0);
+
+  // So does the Close button.
+  await profile.click();
+  await menu.getByRole('button', { name: 'Close menu' }).click();
+  await expect(menu).toHaveCount(0);
+});
+
 test('old email and password pages lead to the sign-in page', async ({ page }) => {
   for (const path of ['/signup', '/forgot-password', '/reset-password']) {
     await page.goto(path);
@@ -131,7 +155,7 @@ test('scenario 7 in the UI: a second account sees none of the first account\'s p
   await expect(alice.getByText('Only Alice Knows')).toHaveCount(0);
 });
 
-test('keyboard: Escape closes dialogs and the mobile menu', async ({ page, isMobile }) => {
+test('keyboard: Escape closes dialogs and the menu', async ({ page }) => {
   await signUp(page);
   await page.goto('/interactions');
   await page.getByRole('button', { name: 'Log interaction' }).click();
@@ -139,12 +163,12 @@ test('keyboard: Escape closes dialogs and the mobile menu', async ({ page, isMob
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  if (isMobile) {
-    await page.getByRole('button', { name: 'Open menu' }).click();
-    await expect(page.getByRole('dialog', { name: 'Menu' })).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog', { name: 'Menu' })).toHaveCount(0);
-  }
+  const profile = page.getByRole('button', { name: 'Open menu' });
+  await profile.click();
+  await expect(page.getByRole('dialog', { name: 'Menu' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Menu' })).toHaveCount(0);
+  await expect(profile).toBeFocused();
 });
 
 test('phone numbers: required, validated, international, then Call and Copy on the profile', async ({ page, context, isMobile }) => {

@@ -154,31 +154,12 @@ export function AppLayout() {
         </div>
       )}
 
-      <main className="px-4 pt-6 pb-28 sm:px-6 lg:px-10 lg:pt-10 lg:pb-12">
+      <main className="px-4 pt-6 pb-12 sm:px-6 lg:px-10 lg:pt-10">
         <div className="mx-auto max-w-6xl" key={pathname}>
           <Outlet />
         </div>
       </main>
 
-      {/* Mobile bottom nav */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-cream-300/60 bg-cream-50/95 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur lg:hidden">
-        {NAV_ITEMS.filter((i) => i.mobile).map(({ to, short, icon: Icon }) => (
-          <NavLink
-            key={to}
-            to={to}
-            end={to === '/'}
-            className={({ isActive }) =>
-              clsx('relative flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium', isActive ? 'text-lavender-600' : 'text-ink-400')
-            }
-          >
-            <Icon size={20} strokeWidth={1.8} />
-            {short}
-            {to === '/notifications' && unreadCount > 0 && (
-              <span className="absolute top-1 right-[calc(50%-16px)] h-2 w-2 rounded-full bg-rose-500" />
-            )}
-          </NavLink>
-        ))}
-      </nav>
     </div>
   );
 }

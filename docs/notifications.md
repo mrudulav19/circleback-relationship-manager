@@ -75,7 +75,7 @@ reminders created by the Phase 8 scheduler, or marked done in another tab, show 
 
 ## UI
 
-- **Bell** in the sidebar (desktop) and the top bar (mobile) with the unread count; it opens the five
+- **Bell** in the top bar with the unread count; it opens the five
   newest open reminders with "Done" and "Mark all read".
 - **Notifications page**: Open / Unread / Completed tabs with counts, filters for check-ins, birthdays and
   gifts, grouped by day (Today, Yesterday, Earlier this week, Earlier). Opening a reminder marks it read

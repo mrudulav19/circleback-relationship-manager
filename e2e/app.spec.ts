@@ -52,6 +52,8 @@ test('the side menu stays hidden until the profile is clicked', async ({ page })
   const menu = page.getByRole('dialog', { name: 'Menu' });
   await expect(menu).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Gift planner' })).toHaveCount(0);
+  // No tab bar either, on phones or computers: the profile menu is the only navigation.
+  await expect(page.getByRole('navigation')).toHaveCount(0);
 
   const profile = page.getByRole('button', { name: 'Open menu' });
   await expect(profile).toHaveAttribute('aria-expanded', 'false');

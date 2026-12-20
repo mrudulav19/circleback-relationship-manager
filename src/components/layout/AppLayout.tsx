@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { ChevronDown, LogOut, Plus, X } from 'lucide-react';
+import { LogOut, Menu, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAppData } from '@/hooks/useAppData';
@@ -62,10 +62,25 @@ function UserFooter() {
   );
 }
 
-/** The signed-in person's avatar in the top bar: the only way to open the menu. */
-function ProfileButton({ open, onClick, buttonRef }: { open: boolean; onClick(): void; buttonRef: React.RefObject<HTMLButtonElement | null> }) {
+/** The signed-in person's avatar in the top bar; it opens their settings. */
+function ProfileLink() {
   const { profile } = useAppData();
   const name = profile?.display_name ?? '';
+  return (
+    <Link
+      to="/settings"
+      aria-label="Your profile and settings"
+      title="Profile and settings"
+      className="flex items-center gap-2 rounded-full p-1 text-ink-700 transition hover:bg-cream-200/80 lg:pr-3"
+    >
+      <Avatar name={name || '?'} size="sm" />
+      <span className="hidden max-w-40 truncate text-sm font-medium lg:inline">{name}</span>
+    </Link>
+  );
+}
+
+/** Its own button: the side menu stays hidden until this is clicked. */
+function MenuButton({ open, onClick, buttonRef }: { open: boolean; onClick(): void; buttonRef: React.RefObject<HTMLButtonElement | null> }) {
   return (
     <button
       ref={buttonRef}
@@ -74,11 +89,9 @@ function ProfileButton({ open, onClick, buttonRef }: { open: boolean; onClick():
       aria-haspopup="dialog"
       aria-expanded={open}
       title="Menu"
-      className="flex items-center gap-2 rounded-full p-1 pr-2 text-ink-700 transition hover:bg-cream-200/80 lg:pr-3"
+      className="rounded-xl p-2 text-ink-700 transition hover:bg-cream-200/80"
     >
-      <Avatar name={name || '?'} size="sm" />
-      <span className="hidden max-w-40 truncate text-sm font-medium lg:inline">{name}</span>
-      <ChevronDown size={16} className="hidden text-ink-400 lg:inline" aria-hidden />
+      <Menu size={20} />
     </button>
   );
 }
@@ -87,7 +100,7 @@ export function AppLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const { unreadCount } = useAppData();
   const { pathname } = useLocation();
-  const profileButton = useRef<HTMLButtonElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
 
   // Unread count in the browser tab title: "(2) CircleBack".
@@ -96,11 +109,11 @@ export function AppLayout() {
     document.title = unreadCount ? `(${unreadCount > 99 ? '99+' : unreadCount}) ${base}` : base;
   }, [unreadCount]);
 
-  // While the menu is open: focus starts on Close, Escape closes it, and focus returns to the profile button.
+  // While the menu is open: focus starts on Close, Escape closes it, and focus returns to the menu button.
   useEffect(() => {
     if (!menuOpen) return;
     closeButton.current?.focus();
-    const button = profileButton.current;
+    const button = menuButton.current;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMenuOpen(false);
     window.addEventListener('keydown', onKey);
     return () => {
@@ -113,7 +126,7 @@ export function AppLayout() {
 
   return (
     <div className="min-h-dvh">
-      {/* Top bar. The menu stays hidden until the person clicks their profile. */}
+      {/* Top bar. The side menu stays hidden until the menu button is clicked. */}
       <header className="sticky top-0 z-30 border-b border-cream-300/60 bg-cream-100/85 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6 lg:px-10">
           <Link to="/">
@@ -121,7 +134,8 @@ export function AppLayout() {
           </Link>
           <div className="flex items-center gap-1 sm:gap-2">
             <NotificationBell />
-            <ProfileButton open={menuOpen} onClick={() => setMenuOpen(true)} buttonRef={profileButton} />
+            <ProfileLink />
+            <MenuButton open={menuOpen} onClick={() => setMenuOpen(true)} buttonRef={menuButton} />
           </div>
         </div>
       </header>

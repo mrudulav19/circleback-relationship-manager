@@ -68,13 +68,13 @@ the Edge Function and `npm audit` clean.
 
 `supabase/config.jsonc` is for the local stack. Set these in the dashboard of the hosted project:
 
-- **Authentication → Sign In / Providers → Email**: turn **Confirm email** on, so accounts belong to real mailboxes, and **Secure email change** on.
-- **Authentication → Policies (passwords)**: minimum length 8 or more. The app enforces 8. Leaked-password protection is a paid-plan feature; turn it on if available.
+- **Authentication → Sign In / Providers → Email**: turn off **Allow new users to sign up**. People sign in with Google only, so nobody should be able to create a password account through the API. If you ever turn email sign-in back on, also turn on **Confirm email** and **Secure email change**, and set a minimum password length of 8.
+- **Authentication → Sign In / Providers → Google**: the OAuth client's JavaScript origins are only your own origins; its client secret lives only in Supabase.
 - **Authentication → URL Configuration**: Site URL and Redirect URLs are only your own origins (`http://localhost:5173/**` and `https://<your-app>.vercel.app/**`). Never use a wildcard domain.
 - **Authentication → Rate Limits**: keep the defaults or lower them. Sign-in and email sending are rate limited per IP.
 - **Edge Functions → Secrets**: `CRON_SECRET` is 64 random hex characters (`openssl rand -hex 32`). Do not reuse it anywhere else.
 - **Database → Advisors → Security Advisor**: should report no errors. The pgTAP suite checks the same rules locally.
-- **API keys**: only the publishable key goes into Vercel. If a secret key ever leaks, rotate it in **Project Settings → API Keys**.
+- **API keys**: only the publishable key goes into Vercel (Production environment only). `npm run check:deploy -- <url>` confirms no secret key is in the public bundle. If a secret key ever leaks, rotate it in **Project Settings → API Keys**.
 
 ## Reporting a vulnerability
 
